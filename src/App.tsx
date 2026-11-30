@@ -575,7 +575,8 @@ export default function App() {
   const podeVerMateriais = usuarioAtual?.perfil !== "cliente";
   // fretes (verba da familia .510): logistica cota; gestor e assistente pedem para as suas obras
   // por enquanto (21/10) so logistica e admin; gestor/assistente entram depois (o banco ja permite)
-  const podeVerFretes = ehLogistica || isAdmin;
+  // 30/11/2026 (pedido do Carlos): coordenador tambem (veTudo = admin ou coordenador; o banco ja permitia)
+  const podeVerFretes = ehLogistica || veTudo;
   // painel de compras (so consulta): logistica e admin
   const podeVerCompras = ehLogistica || veTudo;
   const veTodasObras = veTudo || ehLogistica || ehFiscal || ehFinanceiro;
