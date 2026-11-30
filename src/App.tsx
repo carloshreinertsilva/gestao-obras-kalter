@@ -576,7 +576,8 @@ export default function App() {
   // fretes (verba da familia .510): logistica cota; gestor e assistente pedem para as suas obras
   // por enquanto (21/10) so logistica e admin; gestor/assistente entram depois (o banco ja permite)
   // 30/11/2026 (pedido do Carlos): coordenador tambem (veTudo = admin ou coordenador; o banco ja permitia)
-  const podeVerFretes = ehLogistica || veTudo;
+  // 30/11/2026: fiscal tambem, so consulta e todas as obras (leitura liberada no banco pela p26; acoes seguem fechadas)
+  const podeVerFretes = ehLogistica || veTudo || ehFiscal;
   // painel de compras (so consulta): logistica e admin
   const podeVerCompras = ehLogistica || veTudo;
   const veTodasObras = veTudo || ehLogistica || ehFiscal || ehFinanceiro;
@@ -4150,7 +4151,7 @@ export default function App() {
             usuario={usuarioAtual}
             idAberto={solicitacaoDestaque}
             onAbrir={setSolicitacaoDestaque}
-            verTodasObras={veTudo}
+            verTodasObras={veTudo || ehFiscal}
             idResponsavelEscopo={idResponsavelEscopo}
             onPedirVerba={(codigoObra) => aplicarRota({ tela: "painel_obra", codigoObra, abaObra: "previsoes" })}
           />

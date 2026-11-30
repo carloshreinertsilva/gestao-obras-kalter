@@ -64,3 +64,8 @@ Aplicar um por vez, com ensaio em transacao desfeita antes, e regenerar `supabas
   nada mais lendo as colunas em `obras` (lista completa no cabecalho do arquivo). Depois: ajustar no robo os testes de
   `tests/test_valores_obra_fechados_banco.py` que leem/gravam `obras.valor_*` (espelho, carga, app antigo e o helper
   `_valores` da fase 3) e regenerar `database.types.ts`.
+- `p26_fretes_leitura_fiscal.sql` - aba Fretes para o perfil fiscal, so consulta e todas as obras (o fiscal da entrada
+  nos CT-es e acompanha a aba "Em transito"): `or eh_fiscal()` nas politicas de SELECT de `fretes`, `fretes_ctes`,
+  `fretes_ctes_identificacao` e `fretes_ctes_sefaz`. Nada de escrita muda. **APLICADO em 30/11/2026** (migracao
+  `p26_fretes_leitura_fiscal`; conferido como usuario fiscal em transacao desfeita). `supabase/schema` ainda NAO esta
+  com o resultado: regenerar com `src/exportar_schema_app.py` numa maquina com o `.env` do robo.

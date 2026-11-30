@@ -293,7 +293,10 @@ export function TelaFretes({
 }) {
   const ehLogistica = usuario?.perfil === "logistica";
   const mantemCadastros = ehLogistica || usuario?.perfil === "admin" || usuario?.perfil === "coordenador";
-  const [aba, setAba] = useState<"fretes" | "transito" | "transportadoras">("fretes");
+  // fiscal (30/11/2026): ve todas as obras so para consulta - sem novo frete, editar, cotar ou cancelar
+  const somenteConsulta = usuario?.perfil === "fiscal";
+  // o fiscal da entrada nos CT-es: abre direto em "Em transito" (CT-es emitidos contra a Kalter, capturados na SEFAZ)
+  const [aba, setAba] = useState<"fretes" | "transito" | "transportadoras">(somenteConsulta ? "transito" : "fretes");
   const [fretes, setFretes] = useState<Frete[] | null>(null);
   const [encerradosNoLimite, setEncerradosNoLimite] = useState(false);
   // so as transportadoras (poucas); os demais fornecedores sao buscados no servidor ao digitar
@@ -450,7 +453,7 @@ export function TelaFretes({
               ))}
             </div>
           }
-          {aba === "fretes" && (
+          {aba === "fretes" && !somenteConsulta && (
             <button
               onClick={() => (setCopiaInicial(null), setEditando("novo"))}
               className="px-4 py-2 rounded-lg bg-[#2A6377] text-white font-bold flex items-center gap-2 text-sm"
@@ -632,7 +635,7 @@ export function TelaFretes({
         <DetalheFrete
           frete={aberto}
           usuario={usuario}
-          podeGerir={ehLogistica || verTodasObras || aberto.id_solicitante === usuario?.id || obras.some((o) => o.id === aberto.id_obra)}
+          podeGerir={!somenteConsulta && (ehLogistica || verTodasObras || aberto.id_solicitante === usuario?.id || obras.some((o) => o.id === aberto.id_obra))}
           onFechar={() => onAbrir(null)}
           onEditar={() => setEditando(aberto)}
           onDuplicar={() => (setCopiaInicial(aberto), setEditando("novo"))}
@@ -1737,6 +1740,7 @@ function DetalheFrete({
       rodape={
           <>
             {aberto && podeGerir && erro && <p className="text-sm text-red-600 md:mr-auto self-center">{erro}</p>}
+            {usuario?.perfil !== "fiscal" && (
             <button
               type="button"
               onClick={onDuplicar}
@@ -1745,6 +1749,7 @@ function DetalheFrete({
             >
               <Copy size={14} /> Duplicar
             </button>
+            )}
             {aberto && podeGerir && (
               <>
             <button
