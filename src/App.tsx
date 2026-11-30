@@ -54,6 +54,7 @@ import {
   Briefcase,
   History,
   ShoppingCart,
+  Award,
   FileInput,
   Calendar,
   CheckSquare,
@@ -119,6 +120,7 @@ const RentabilidadeProjeto = lazy(() => import("./RentabilidadeProjeto"));
 const TelaAuditoria = lazy(() => import("./telas/TelaAuditoria"));
 const TelaCadastroObras = lazy(() => import("./telas/TelaCadastroObras"));
 const TelaCompras = lazy(() => import("./telas/TelaCompras"));
+const TelaFornecedores = lazy(() => import("./fornecedores/TelaFornecedores"));
 const TelaEquipe = lazy(() => import("./telas/TelaEquipe"));
 const TelaTarefas = lazy(() => import("./telas/TelaTarefas"));
 
@@ -692,6 +694,7 @@ export default function App() {
       if (tela === "solicitacoes_previsao" && !podeSolicitarPrevisao(usuarioAtual)) tela = "dashboard";
       if (tela === "cadastros_equipe" && usuarioAtual?.perfil !== "admin") tela = "dashboard";
       if (tela === "compras" && !podeVerCompras) tela = "dashboard";
+      if (tela === "fornecedores" && !podeVerCompras) tela = "dashboard";
       if (tela === "nfs_terceiros" && !podeVerNfsTerceiros) tela = "dashboard";
       if (tela === "fretes" && !podeVerFretes) tela = "dashboard";
       if (tela === "materiais" && !podeVerMateriais) tela = "dashboard";
@@ -3646,6 +3649,8 @@ export default function App() {
                   icone: Boxes,
                   itens: [
                     ...(podeVerCompras ? [{ tela: "compras", rotulo: "Compras", icone: ShoppingCart, ativo: telaAtiva === "compras" }] : []),
+                    // 30/11/2026: avaliacao de fornecedores (fase 1, so consulta) - mesmos perfis da tela Compras
+                    ...(podeVerCompras ? [{ tela: "fornecedores", rotulo: "Fornecedores", icone: Award, ativo: telaAtiva === "fornecedores" }] : []),
                     ...(podeVerFretes ? [{ tela: "fretes", rotulo: "Fretes", icone: Truck, ativo: telaAtiva === "fretes" , contador: contadorDoMenu(pendencias, "fretes") }] : []),
                     ...(podeVerNfsTerceiros
                       ? [{ tela: "nfs_terceiros", rotulo: "NFs de terceiros", icone: FileInput, ativo: telaAtiva === "nfs_terceiros" , contador: contadorDoMenu(pendencias, "nfs_terceiros") }]
@@ -4141,6 +4146,7 @@ export default function App() {
         )}
 
         {telaAtiva === "compras" && podeVerCompras && <TelaCompras falhaAoCarregar={falhaAoCarregar} />}
+        {telaAtiva === "fornecedores" && podeVerCompras && <TelaFornecedores falhaAoCarregar={falhaAoCarregar} />}
 
         {telaAtiva === "faturamento" && (
           <TelaFaturamento usuario={usuarioAtual} idAberto={solicitacaoDestaque} onAbrir={setSolicitacaoDestaque} podeGerenciar={veTudo} />

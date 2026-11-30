@@ -69,3 +69,13 @@ Aplicar um por vez, com ensaio em transacao desfeita antes, e regenerar `supabas
   `fretes_ctes_identificacao` e `fretes_ctes_sefaz`. Nada de escrita muda. **APLICADO em 30/11/2026** (migracao
   `p26_fretes_leitura_fiscal`; conferido como usuario fiscal em transacao desfeita). `supabase/schema` ainda NAO esta
   com o resultado: regenerar com `src/exportar_schema_app.py` numa maquina com o `.env` do robo.
+- `p27_avaliacao_fornecedores.sql` - avaliacao de fornecedores, fase 1 (traz o painel local T:\painel_fornecedores para o
+  app): tabelas `forn_itens`, `forn_nfs`, `forn_divergencias`, `forn_rnc`, `forn_bee_nfs`, `forn_fornecedores` (gravadas so
+  pelo robo `src/sync_avaliacao_fornecedores.py`) e `forn_parametros` (pesos 30/15/40/15, os do painel local). Leitura:
+  logistica, admin e coordenador; ninguem grava pelo app. Aditivo; aplicar ANTES do robo novo (sem as tabelas a etapa nao
+  faz nada) e do app novo (sem dados a tela Fornecedores avisa que nao ha dados). Ensaio em transacao desfeita pelo
+  conector em 30/11/2026: RLS ligado nas 7, authenticated so le, anon sem acesso, pesos gravados. **APLICADO em
+  30/11/2026** (migracao `p27_avaliacao_fornecedores`, com OK do Carlos); conferido depois, em transacao desfeita, como um
+  usuario de cada perfil: admin/logistica/coordenador leem, engenheiro/assistente/fiscal nao, ninguem grava, anon sem
+  acesso. `supabase/schema` ainda NAO esta com o resultado (regenerar com `src/exportar_schema_app.py`).
+  Teste: `robo-sync-erp/tests/test_avaliacao_fornecedores_banco.py` (so roda com o `.env` do servidor).

@@ -14,6 +14,7 @@ describe("rotas do app", () => {
     ["/reunioes/2026-10-09", { tela: "reunioes", dataReuniao: "2026-10-09" }],
     ["/previsoes/abc-123", { tela: "solicitacoes_previsao", idSolicitacao: "abc-123" }],
     ["/compras", { tela: "compras" }],
+    ["/fornecedores", { tela: "fornecedores" }],
     ["/faturamento/abc-123", { tela: "faturamento", idSolicitacao: "abc-123" }],
     ["/nfs-terceiros", { tela: "nfs_terceiros" }],
     ["/nfs-terceiros/abc-123", { tela: "nfs_terceiros", idSolicitacao: "abc-123" }],

@@ -21,6 +21,7 @@ const TELAS_FIXAS: Record<string, string> = {
   reunioes: "/reunioes",
   solicitacoes_previsao: "/previsoes",
   compras: "/compras",
+  fornecedores: "/fornecedores",
   faturamento: "/faturamento",
   nfs_terceiros: "/nfs-terceiros",
   fretes: "/fretes",
@@ -83,6 +84,8 @@ export function caminhoParaRota(pathname: string, search: string): Rota {
       return { tela: "materiais", idSolicitacao: p1, ...extras };
     case "compras":
       return { tela: "compras", ...extras };
+    case "fornecedores":
+      return { tela: "fornecedores", ...extras };
     case "cadastros":
       return { tela: p1 === "equipe" ? "cadastros_equipe" : "cadastros_obras", ...extras };
     default:
