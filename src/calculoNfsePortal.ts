@@ -69,6 +69,27 @@ export interface SugestaoEntradaNfse {
   /** Retencoes que o robo lanca (nfse_retencoes.propor) e o liquido a pagar ao fornecedor */
   retencoes?: RetencaoNfse[];
   liquido?: string | null;
+  /** Parcelas em aberto das previsoes do fornecedor (despesa recorrente) e a sugerida (a primeira) */
+  previsoes?: ParcelaPrevisao[];
+  previsao_sugerida?: { docto: number; parcela: number } | null;
+}
+
+export interface ParcelaPrevisao {
+  docto: number;
+  parcela: number;
+  vencimento: number;
+  saldo: string;
+  valor_parcela: string;
+  projeto: string;
+  conta: number;
+  parcelas: number;
+}
+
+/** Baixa da nota na parcela da previsao: so o valor da nota; nota >= saldo zera e desativa (como o robo). */
+export function baixaPrevisao(p: ParcelaPrevisao, valorNota: number): { baixa: number; resta: number; desativa: boolean } {
+  const saldo = Number(p.saldo);
+  if (valorNota >= saldo) return { baixa: saldo, resta: 0, desativa: true };
+  return { baixa: valorNota, resta: Math.round((saldo - valorNota) * 100) / 100, desativa: false };
 }
 
 export interface RetencaoNfse {
@@ -145,6 +166,9 @@ export interface DadosEntradaNfse {
   serie: string;
   sem_pedido: boolean;
   retencoes_conferidas: boolean;
+  /** Despesa: parcela da previsao que a nota paga, ou sem_previsao = true */
+  previsao: { docto: number; parcela: number } | null;
+  sem_previsao: boolean;
 }
 
 export interface EntradaNfse {
@@ -195,7 +219,8 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
     if (sc)
       return aplicarSc(
         { tipo: 1, nr_solico: nrSc, data_entrada: dataEntrada, vencimento: dataEntrada, projeto: "", conta: "", descricao: "",
-          serie: (s.serie || "NFS").toUpperCase().slice(0, 3), sem_pedido: false, retencoes_conferidas: false },
+          serie: (s.serie || "NFS").toUpperCase().slice(0, 3), sem_pedido: false, retencoes_conferidas: false,
+          previsao: null, sem_previsao: false },
         sc, nota,
       );
   }
@@ -210,6 +235,8 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
     serie: (d.serie || s.serie || "NFS").toUpperCase().slice(0, 3),
     sem_pedido: Boolean(d.sem_pedido),
     retencoes_conferidas: false,
+    previsao: d.previsao ?? s.previsao_sugerida ?? null,
+    sem_previsao: Boolean(d.sem_previsao),
   };
 }
 
@@ -251,6 +278,11 @@ export function validarFormularioNfse(f: DadosEntradaNfse, nota: NfseRecebida, e
   if (!f.serie.trim() || f.serie.trim().length > 3) erros.push("Série com 1 a 3 caracteres.");
   if ((entrada?.sugestao?.retencoes || []).length > 0 && !f.retencoes_conferidas)
     erros.push("Confira as retenções e marque que conferiu.");
+  if (f.tipo === 2 && (entrada?.sugestao?.previsoes || []).length > 0) {
+    const prev = f.previsao;
+    const valida = prev && (entrada?.sugestao?.previsoes || []).some((p) => p.docto === prev.docto && p.parcela === prev.parcela);
+    if (!valida && !f.sem_previsao) erros.push("Escolha a parcela da previsão que a nota paga ou marque que não paga previsão.");
+  }
   if (f.tipo === 1) {
     const sc = (entrada?.sugestao?.scs_abertas || []).find((x) => x.sc_nr_solico === f.nr_solico);
     if (!sc) erros.push("Escolha a SC do pedido.");

@@ -10,7 +10,7 @@ import { mensagemErro } from "./erros";
 import { formatarDataSegura, formatarMoeda } from "./utils";
 import { CampoBusca } from "./CampoBusca";
 import {
-  aplicarSc, avisoDataSc, dataErp, formularioInicial, medicaoSc, motivoScIndisponivel, saldoSc, vencimentoRetencao, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
+  aplicarSc, avisoDataSc, baixaPrevisao, dataErp, formularioInicial, medicaoSc, motivoScIndisponivel, saldoSc, vencimentoRetencao, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
   type NfseRecebida, type OpcaoBusca,
 } from "./calculoNfsePortal";
 
@@ -307,6 +307,55 @@ export function ModalConferirNfse({
             <p className="py-1.5">{s.nr_documento ?? nota.numero}</p>
           </div>
         </div>
+
+        {f.tipo === 2 && (s.previsoes || []).length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-slate-600">Previsão de pagamento (despesa recorrente)</p>
+            <div className="rounded-lg border overflow-hidden" role="radiogroup" aria-label="Previsão de pagamento">
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-slate-100">
+                  {(s.previsoes || []).map((p) => {
+                    const marcada = !f.sem_previsao && f.previsao?.docto === p.docto && f.previsao?.parcela === p.parcela;
+                    const b = baixaPrevisao(p, Number(nota.valor));
+                    return (
+                      <tr key={`${p.docto}-${p.parcela}`} className={`align-middle cursor-pointer hover:bg-slate-50 ${marcada ? "bg-indigo-50" : ""}`}
+                        onClick={() => setF((x) => ({ ...x, previsao: { docto: p.docto, parcela: p.parcela }, sem_previsao: false }))}>
+                        <td className="w-8 px-3 py-2">
+                          <input type="radio" name="previsao" aria-label={`Previsão ${p.docto} parcela ${p.parcela}`} checked={marcada}
+                            onChange={() => setF((x) => ({ ...x, previsao: { docto: p.docto, parcela: p.parcela }, sem_previsao: false }))} />
+                        </td>
+                        <td className="px-3 py-2">
+                          <p className="font-medium text-slate-800 tabular-nums">
+                            Previsão {p.docto} · parcela {p.parcela}/{p.parcelas}
+                          </p>
+                          <p className="text-xs text-slate-500 tabular-nums">
+                            vence {formatarDataSegura(dataErp(p.vencimento))} · projeto {p.projeto}
+                          </p>
+                          {marcada && (
+                            <p className="text-xs font-medium text-indigo-700">
+                              {b.desativa
+                                ? `Esta nota baixa o saldo todo (${formatarMoeda(b.baixa)}) e a parcela é desativada`
+                                : `Esta nota baixa ${formatarMoeda(b.baixa)}; ficam ${formatarMoeda(b.resta)} na parcela`}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums font-medium">{formatarMoeda(Number(p.saldo))}</td>
+                      </tr>
+                    );
+                  })}
+                  <tr className={`align-middle cursor-pointer hover:bg-slate-50 ${f.sem_previsao ? "bg-indigo-50" : ""}`}
+                    onClick={() => setF((x) => ({ ...x, previsao: null, sem_previsao: true }))}>
+                    <td className="w-8 px-3 py-2">
+                      <input type="radio" name="previsao" aria-label="Esta nota não paga previsão" checked={f.sem_previsao}
+                        onChange={() => setF((x) => ({ ...x, previsao: null, sem_previsao: true }))} />
+                    </td>
+                    <td className="px-3 py-2 text-slate-700" colSpan={2}>Esta nota não paga nenhuma dessas previsões</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {f.tipo === 2 && pedidos.length > 0 && (
           <label className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">

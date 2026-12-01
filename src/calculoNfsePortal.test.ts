@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  aplicarSc, avisoDataSc, buscarOpcoes, medicaoSc, vencimentoRetencao, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
+  aplicarSc, avisoDataSc, baixaPrevisao, buscarOpcoes, medicaoSc, vencimentoRetencao, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
   type OpcaoBusca, type ScAberta, situacaoLinha,
 } from "./calculoNfsePortal";
 
@@ -48,7 +48,7 @@ describe("entrada da NFS-e pelo app", () => {
   it("formulario inicial usa a sugestao, hoje e o prazo do fornecedor", () => {
     expect(formularioInicial(n, entrada({}), hoje)).toEqual({
       tipo: 2, nr_solico: null, data_entrada: "2026-12-01", vencimento: "2026-12-11", projeto: "9.100", conta: "3051002018",
-      descricao: "MANUTENÇÃO DE REDE", serie: "700", sem_pedido: false, retencoes_conferidas: false,
+      descricao: "MANUTENÇÃO DE REDE", serie: "700", sem_pedido: false, retencoes_conferidas: false, previsao: null, sem_previsao: false,
     });
   });
   it("depois de recusa, volta com o que o fiscal aprovou", () => {
@@ -238,5 +238,30 @@ describe("tipo padrao quando ha pedido", () => {
   });
   it("nenhuma SC comporta a nota: despesa (com a confirmacao do pedido aberto)", () => {
     expect(formularioInicial(n, ent([sc({ saldo: 1000 })]), "2026-12-01").tipo).toBe(2);
+  });
+});
+
+describe("previsao na despesa", () => {
+  const n = nota({ emitido_em: "2026-11-28", valor: 7489.6 });
+  const parc = { docto: 2280, parcela: 13, vencimento: 20261210, saldo: "327.48", valor_parcela: "5842.44", projeto: "9.100", conta: 3051202019, parcelas: 13 };
+  const e: EntradaNfse = {
+    chave: n.chave, status: "pendente", dados: null, nome_fiscal: null, aprovado_em: null, plano: null, nr_ad: null,
+    gravado_em: null, mensagem: null, motivo_descarte: null,
+    sugestao: { projeto: "9.100", conta: 3051202019, descricao: "CONTABILIDADE", pedidos_abertos: [], previsoes: [parc],
+      previsao_sugerida: { docto: 2280, parcela: 13 } },
+  };
+  it("a primeira parcela vem marcada e a aprovacao passa", () => {
+    const f = formularioInicial(n, e, "2026-12-01");
+    expect(f.previsao).toEqual({ docto: 2280, parcela: 13 });
+    expect(validarFormularioNfse(f, n, e, "2026-12-01")).toEqual([]);
+  });
+  it("sem parcela e sem marcar 'nao paga': nao aprova", () => {
+    const f = { ...formularioInicial(n, e, "2026-12-01"), previsao: null };
+    expect(validarFormularioNfse(f, n, e, "2026-12-01")[0]).toMatch(/parcela da previsão/);
+    expect(validarFormularioNfse({ ...f, sem_previsao: true }, n, e, "2026-12-01")).toEqual([]);
+  });
+  it("baixa so o valor da nota", () => {
+    expect(baixaPrevisao(parc, 7489.6)).toEqual({ baixa: 327.48, resta: 0, desativa: true });
+    expect(baixaPrevisao({ ...parc, saldo: "30000.00" }, 1)).toEqual({ baixa: 1, resta: 29999, desativa: false });
   });
 });
