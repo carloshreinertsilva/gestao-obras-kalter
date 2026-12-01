@@ -8,7 +8,9 @@
 //   do item (decisao do Carlos em 04/11/2026); emissao vazia ou depois do lancamento = data de lancamento. Item nao
 //   entregue e vencido conta como atrasado. Atraso com justificativa aprovada sai da conta (nem a favor nem contra).
 // - Quantidade: item ja entregue com recebido entre 98% e 110% de (pedida - cancelada).
-// - Qualidade: NF-e de compra sem nao conformidade (REGRNC) e sem avaria/divergencia no BeeStock.
+// - Qualidade: NF-e de compra sem nao conformidade (REGRNC) e sem avaria/divergencia no BeeStock. Desde 01/12/2026
+//   (decisao do Carlos) so conta avaria/divergencia de 1 unidade ou mais: sobras de arredondamento (ex. 0,0001) nao
+//   pesam. Difere do painel local, que contava qualquer valor acima de zero.
 // - Preco: NF-e sem divergencia de valor a maior no lancamento (DIVLANNF tipo 4).
 // Pedido encerrado (sit 2): o saldo nao recebido vale como cancelado. Criterio sem base e ignorado (o peso vai para os
 // outros). Classe: A >= 90, B >= 75, C >= 60, D < 60; "—" com menos de 5 itens e 5 NFs; "IN" = inativo no cadastro.
@@ -22,6 +24,10 @@ export const PESOS_PADRAO: Pesos = { prazo: 35, quantidade: 15, qualidade: 35, p
 export const CRITERIOS: Criterio[] = ["prazo", "quantidade", "qualidade", "preco"];
 export const FAIXA_QTD: [number, number] = [0.98, 1.1];
 export const MIN_ITENS = 5;
+/** Avaria/divergencia no BeeStock so conta a partir desta quantidade (abaixo = arredondamento). */
+export const MIN_QTD_BEESTOCK = 1;
+export const temAvaria = (b: { qtd_avaria: number }) => b.qtd_avaria >= MIN_QTD_BEESTOCK;
+export const temDivergencia = (b: { qtd_divergencia: number }) => b.qtd_divergencia >= MIN_QTD_BEESTOCK;
 export const PERIODOS_MESES = [3, 6, 12, 24];
 const TIPO_COMPRA: Record<number, string> = { 1: "Mercadoria", 2: "Produção externa", 3: "Serviço", 4: "Permanente" };
 export const TIPO_DIVERGENCIA: Record<number, string> = { 1: "Quantidade a menor", 2: "Quantidade a maior", 3: "Valor a menor", 4: "Valor a maior" };
@@ -464,13 +470,13 @@ export function avaliar(dados: DadosAvaliacao, op: OpcoesAvaliacao = {}) {
     x.nfs += 1;
     if (!e.pedidos) x.nfsSemPedido += 1;
     const b = bee.get(chaveBee(Math.trunc(e.cod_fornec), Math.trunc(e.nf || 0)));
-    const problema = rncPorAd.has(Math.trunc(e.ad)) || !!(b && (b.qtd_avaria > 0 || b.qtd_divergencia > 0));
+    const problema = rncPorAd.has(Math.trunc(e.ad)) || !!(b && (temAvaria(b) || temDivergencia(b)));
     x.nfsProblema += problema ? 1 : 0;
     x.nfsPrecoMaior += precoMaior.has(Math.trunc(e.ad)) ? 1 : 0;
     if (b) {
       x.beeNfs += 1;
-      x.beeAvaria += b.qtd_avaria > 0 ? 1 : 0;
-      x.beeDiverg += b.qtd_divergencia > 0 ? 1 : 0;
+      x.beeAvaria += temAvaria(b) ? 1 : 0;
+      x.beeDiverg += temDivergencia(b) ? 1 : 0;
       if (b.horas_ate_conferir !== null && b.horas_ate_conferir !== undefined) x.beeHorasConf.push(Number(b.horas_ate_conferir));
       x.det.bee.push({ ...b, ad: e.ad, dtEntrada: e.dt_entrada, dtEmissao: e.dt_emissao, semPedidoProsyst: !e.pedidos });
     }

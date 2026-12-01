@@ -140,6 +140,17 @@ describe("quantidade, qualidade e preço", () => {
     expect(r.ranking[0]).toMatchObject({ nfs: 4, nfsProblema: 2, nfsPrecoMaior: 1, beeNfs: 1, beeAvaria: 1, rnc: 1 });
     expect(r.ranking[0].ind).toMatchObject({ qualidade: 50, preco: 75 });
   });
+  it("avaria/divergência abaixo de 1 unidade no BeeStock não conta (arredondamento)", () => {
+    const r = avaliar(dados({
+      nfs: [nf({ ad: 1, nf: 601 }), nf({ ad: 2, nf: 602 }), nf({ ad: 3, nf: 603 })],
+      bee: [
+        { doc_id: "a", cod_fornec: 10, nf: "601", status: "Armazenado", cancelada: false, horas_ate_conferir: 1, qtd_avaria: 0, qtd_divergencia: 0.0001 },
+        { doc_id: "b", cod_fornec: 10, nf: "602", status: "Armazenado", cancelada: false, horas_ate_conferir: 1, qtd_avaria: 0.5, qtd_divergencia: 0 },
+        { doc_id: "c", cod_fornec: 10, nf: "603", status: "Armazenado", cancelada: false, horas_ate_conferir: 1, qtd_avaria: 0, qtd_divergencia: 1 },
+      ],
+    }), { ate: HOJE });
+    expect(r.ranking[0]).toMatchObject({ nfs: 3, nfsProblema: 1, beeNfs: 3, beeAvaria: 0, beeDiverg: 1 });
+  });
   it("RNC sem AD conta como mais uma NF com problema, sem passar do total", () => {
     const r = avaliar(dados({
       nfs: [nf({ ad: 1 })],

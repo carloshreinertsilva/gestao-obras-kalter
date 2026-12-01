@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Modal } from "../Modal";
 import { formatarMoeda } from "../utils";
-import { CRITERIOS, TIPO_DIVERGENCIA, type Classe, type DetalheFornecedor, type LinhaRanking, type Pesos } from "./calculoAvaliacao";
+import { CRITERIOS, TIPO_DIVERGENCIA, temAvaria, temDivergencia, type Classe, type DetalheFornecedor, type LinhaRanking, type Pesos } from "./calculoAvaliacao";
 import { SeloClasse } from "./visual";
 import { corIndicador, dataErp, numero } from "./formatosFornecedores";
 
@@ -205,6 +205,9 @@ export default function FichaFornecedor({
                   <li key={b.doc_id} className="text-xs text-slate-700">
                     NF {b.nf}: {[...(b.itens_avaria ?? []).map((x) => `avaria ${x}`), ...(b.itens_divergencia ?? []).map((x) => `divergência ${x}`)].join(", ")}
                     {b.observacao ? ` — ${b.observacao}` : ""}
+                    {!temAvaria(b) && !temDivergencia(b) && (
+                      <span className="text-slate-500"> (abaixo de 1 unidade: não conta na nota)</span>
+                    )}
                   </li>
                 ))}
             </ul>
