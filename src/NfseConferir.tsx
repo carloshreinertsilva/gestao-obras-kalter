@@ -10,7 +10,7 @@ import { mensagemErro } from "./erros";
 import { formatarDataSegura, formatarMoeda } from "./utils";
 import { CampoBusca } from "./CampoBusca";
 import {
-  aplicarSc, avisoDataSc, dataErp, formularioInicial, motivoScIndisponivel, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
+  aplicarSc, avisoDataSc, dataErp, formularioInicial, motivoScIndisponivel, vencimentoRetencao, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
   type NfseRecebida, type OpcaoBusca,
 } from "./calculoNfsePortal";
 
@@ -145,7 +145,8 @@ export function ModalConferirNfse({
           <p className="text-xs text-slate-500 uppercase font-bold">Serviço na nota</p>
           <p>{nota.servico || "—"}</p>
           <p className="text-xs text-slate-500">
-            {nota.municipio || ""} · líquido {formatarMoeda(Number(nota.valor_liquido ?? nota.valor))} · sem retenção
+            {nota.municipio || ""} · líquido na nota {formatarMoeda(Number(nota.valor_liquido ?? nota.valor))}
+            {(s.retencoes || []).length ? "" : " · sem retenção"}
           </p>
         </div>
 
@@ -304,6 +305,52 @@ export function ModalConferirNfse({
               deles. Se for, escolha "Pelo pedido de compra" (ou lance à mão se for medição parcial), para o pedido baixar.
             </span>
           </label>
+        )}
+
+        {(s.retencoes || []).length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-slate-600">Retenções (o robô lança um título para cada órgão)</p>
+            <div className="rounded-lg border overflow-hidden">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2">Tributo</th>
+                    <th className="px-3 py-2 text-right">Na nota</th>
+                    <th className="px-3 py-2 text-right">Retido</th>
+                    <th className="px-3 py-2 text-right">Vencimento</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(s.retencoes || []).map((r) => (
+                    <tr key={`${r.grupo}-${r.codigo}`} className="align-middle">
+                      <td className="px-3 py-2">
+                        <p className="text-slate-800">{r.descricao}</p>
+                        <p className="text-xs text-slate-500 tabular-nums">código {r.codigo} · base {formatarMoeda(Number(r.base))}</p>
+                        {r.aviso && <p className="text-xs font-medium text-amber-700">{r.aviso}</p>}
+                      </td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums text-slate-500">
+                        {r.valor_xml ? formatarMoeda(Number(r.valor_xml)) : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums font-medium">{formatarMoeda(Number(r.valor))}</td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                        {r.dia ? formatarDataSegura(vencimentoRetencao(f.data_entrada, r.dia)) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="bg-slate-50 font-semibold">
+                    <td className="px-3 py-2" colSpan={2}>Líquido a pagar ao fornecedor</td>
+                    <td className="px-3 py-2 text-right tabular-nums" colSpan={2}>
+                      {formatarMoeda(Number(nota.valor) - (s.retencoes || []).reduce((a, r) => a + Number(r.valor), 0))}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <label className="flex gap-2 rounded-lg border border-slate-200 bg-white p-3">
+              <input type="checkbox" checked={f.retencoes_conferidas} onChange={(e) => set("retencoes_conferidas", e.target.checked)} className="mt-0.5" />
+              <span>Conferi as retenções. Se algum valor estiver errado, descarte a nota e lance à mão.</span>
+            </label>
+          </div>
         )}
 
         {tentou && erros.length > 0 && (

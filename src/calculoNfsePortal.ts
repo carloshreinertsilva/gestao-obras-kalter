@@ -66,6 +66,28 @@ export interface SugestaoEntradaNfse {
   scs_abertas?: ScAberta[];
   /** A unica SC com o mesmo valor da nota, ja escolhida */
   sc_sugerida?: number | null;
+  /** Retencoes que o robo lanca (nfse_retencoes.propor) e o liquido a pagar ao fornecedor */
+  retencoes?: RetencaoNfse[];
+  liquido?: string | null;
+}
+
+export interface RetencaoNfse {
+  grupo: number;
+  codigo: number;
+  descricao: string;
+  base: string;
+  valor: string;
+  valor_xml?: string | null;
+  aviso?: string | null;
+  dia?: number;
+}
+
+/** Vencimento do imposto como o ERP calcula: mes seguinte ao da entrada, no dia do grupo, sexta se cair no fim de semana. */
+export function vencimentoRetencao(dataEntrada: string, dia: number): string {
+  const [a, m] = dataEntrada.split("-").map(Number);
+  const d = new Date(Date.UTC(m === 12 ? a + 1 : a, m === 12 ? 0 : m, dia));
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
 }
 
 export interface ScAberta {
@@ -109,6 +131,7 @@ export interface DadosEntradaNfse {
   descricao: string;
   serie: string;
   sem_pedido: boolean;
+  retencoes_conferidas: boolean;
 }
 
 export interface EntradaNfse {
@@ -156,7 +179,7 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
     if (sc)
       return aplicarSc(
         { tipo: 1, nr_solico: nrSc, data_entrada: dataEntrada, vencimento: dataEntrada, projeto: "", conta: "", descricao: "",
-          serie: (s.serie || "NFS").toUpperCase().slice(0, 3), sem_pedido: false },
+          serie: (s.serie || "NFS").toUpperCase().slice(0, 3), sem_pedido: false, retencoes_conferidas: false },
         sc, nota,
       );
   }
@@ -170,6 +193,7 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
     descricao: (d.descricao || s.descricao || nota.servico || "").toUpperCase().replace(/\s+/g, " ").trim().slice(0, 96),
     serie: (d.serie || s.serie || "NFS").toUpperCase().slice(0, 3),
     sem_pedido: Boolean(d.sem_pedido),
+    retencoes_conferidas: false,
   };
 }
 
@@ -209,6 +233,8 @@ export function validarFormularioNfse(f: DadosEntradaNfse, nota: NfseRecebida, e
   if (!/^\d+\.\d+$/.test(f.projeto.trim())) erros.push("Projeto no formato CC.família (ex.: 1.100).");
   if (!/^\d{6,12}$/.test(f.conta.trim())) erros.push("Conta contábil só com números (ex.: 3051002018).");
   if (!f.serie.trim() || f.serie.trim().length > 3) erros.push("Série com 1 a 3 caracteres.");
+  if ((entrada?.sugestao?.retencoes || []).length > 0 && !f.retencoes_conferidas)
+    erros.push("Confira as retenções e marque que conferiu.");
   if (f.tipo === 1) {
     const sc = (entrada?.sugestao?.scs_abertas || []).find((x) => x.sc_nr_solico === f.nr_solico);
     if (!sc) erros.push("Escolha a SC do pedido.");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  aplicarSc, avisoDataSc, buscarOpcoes, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
+  aplicarSc, avisoDataSc, buscarOpcoes, vencimentoRetencao, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
   type OpcaoBusca, type ScAberta, situacaoLinha,
 } from "./calculoNfsePortal";
 
@@ -48,7 +48,7 @@ describe("entrada da NFS-e pelo app", () => {
   it("formulario inicial usa a sugestao, hoje e o prazo do fornecedor", () => {
     expect(formularioInicial(n, entrada({}), hoje)).toEqual({
       tipo: 2, nr_solico: null, data_entrada: "2026-12-01", vencimento: "2026-12-11", projeto: "9.100", conta: "3051002018",
-      descricao: "MANUTENÇÃO DE REDE", serie: "700", sem_pedido: false,
+      descricao: "MANUTENÇÃO DE REDE", serie: "700", sem_pedido: false, retencoes_conferidas: false,
     });
   });
   it("depois de recusa, volta com o que o fiscal aprovou", () => {
@@ -191,5 +191,25 @@ describe("data da SC x emissao da nota", () => {
     expect(avisoDataSc(sc(20260520), n)).toBeNull();
     expect(avisoDataSc(sc(20260601), n)).toBe("SC criada 41 dias depois da nota");
     expect(avisoDataSc(sc(20261130), n)).toBe("SC criada 7 meses depois da nota");
+  });
+});
+
+describe("retencoes na conferencia", () => {
+  const n = nota({ emitido_em: "2026-11-20", valor: 22650, valor_liquido: 21257.02 });
+  const e: EntradaNfse = {
+    chave: n.chave, status: "pendente", dados: null, nome_fiscal: null, aprovado_em: null, plano: null, nr_ad: null,
+    gravado_em: null, mensagem: null, motivo_descarte: null,
+    sugestao: { projeto: "2.200", conta: 3051001009, descricao: "X", pedidos_abertos: [],
+      retencoes: [{ grupo: 11, codigo: 1708, descricao: "IRRF", base: "22650.00", valor: "339.75", dia: 20 }], liquido: "21257.02" },
+  };
+  it("exige marcar que conferiu", () => {
+    const f = formularioInicial(n, e, "2026-12-01");
+    expect(validarFormularioNfse(f, n, e, "2026-12-01")).toEqual(["Confira as retenções e marque que conferiu."]);
+    expect(validarFormularioNfse({ ...f, retencoes_conferidas: true }, n, e, "2026-12-01")).toEqual([]);
+  });
+  it("vencimento do imposto: mes seguinte, sexta se cair no fim de semana", () => {
+    expect(vencimentoRetencao("2026-11-11", 20)).toBe("2026-12-18");
+    expect(vencimentoRetencao("2026-12-03", 20)).toBe("2027-01-20");
+    expect(vencimentoRetencao("2026-07-10", 15)).toBe("2026-08-14");
   });
 });
