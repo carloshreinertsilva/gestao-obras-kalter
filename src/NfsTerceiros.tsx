@@ -1365,7 +1365,7 @@ export function TelaNfsTerceiros({ usuario, idAberto, onAbrir }: { usuario: Usua
           <h2 className="text-2xl md:text-3xl font-bold text-slate-800">NFs de terceiros</h2>
         </div>
         {seletor}
-        <NfsePortalNacional />
+        <NfsePortalNacional usuario={usuario} />
       </div>
     );
   }

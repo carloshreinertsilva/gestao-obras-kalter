@@ -1,21 +1,32 @@
 // NFS-e emitidas contra a Kalter, capturadas no Portal Nacional (ADN) pelo robo (sync_nfse_adn, p29, 01/12/2026).
-// So consulta: mostra se cada nota ja deu entrada no ERP. Quem ve: admin, coordenador, fiscal e financeiro (RLS).
+// Mostra se cada nota ja deu entrada no ERP. Quem ve: admin, coordenador, fiscal e financeiro (RLS).
+// Entrada pelo app (p30, 01/12/2026): fiscal e admin conferem e aprovam; o robo lanca a AD de despesa no ERP.
 import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { supabase } from "./supabase";
-import { ErroCarga } from "./Dialogos";
+import { ErroCarga, useDialogos } from "./Dialogos";
+import { useAviso } from "./aviso";
+import type { Usuario } from "./types";
+import { ModalConferirNfse } from "./NfseConferir";
 import { BotaoExportar, numCsv, useFiltroSalvo } from "./modulos_lista";
 import { exportarCsv, formatarDataSegura, formatarMoeda } from "./utils";
 import { mensagemErro } from "./erros";
-import { SITUACAO_NFSE, filtrarNfse, type FiltroNfse, type NfseRecebida } from "./calculoNfsePortal";
+import {
+  STATUS_ENTRADA_NFSE, SITUACAO_NFSE, filtrarNfse, podeConferirNfse, type EntradaNfse, type FiltroNfse, type NfseRecebida,
+} from "./calculoNfsePortal";
 
 const num = (v: number | string | null | undefined) => (v === null || v === undefined || v === "" ? 0 : Number(v));
 const cnpjFmt = (c: string) =>
   c.length === 14 ? `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}` : c;
 const PAGINA = 1000;
 
-export function NfsePortalNacional() {
+export function NfsePortalNacional({ usuario }: { usuario?: Usuario | null }) {
   const [notas, setNotas] = useState<NfseRecebida[] | null>(null);
+  const [entradas, setEntradas] = useState<Map<string, EntradaNfse>>(new Map());
+  const [conferindo, setConferindo] = useState<NfseRecebida | null>(null);
+  const podeLancar = ["fiscal", "admin"].includes(usuario?.perfil || "");
+  const aviso = useAviso();
+  const { confirmar, pedirMotivo } = useDialogos();
   const [erro, setErro] = useState("");
   const [filtro, setFiltro] = useFiltroSalvo<FiltroNfse>("nfse_portal.filtro", "pendentes", (v) =>
     ["pendentes", "lancadas", "canceladas", "todas"].includes(String(v)),
@@ -38,6 +49,9 @@ export function NfsePortalNacional() {
       }
       setNotas(todas);
       setErro("");
+      // fila de entrada pelo app (p30): sem a tabela (SQL ainda nao aplicado) a coluna so fica vazia
+      const fila = await supabase.from("nfse_entradas" as never).select("*");
+      setEntradas(new Map(fila.error ? [] : ((fila.data || []) as unknown as EntradaNfse[]).map((e) => [e.chave, e])));
     } catch (e) {
       setErro(mensagemErro(e));
     }
@@ -45,6 +59,32 @@ export function NfsePortalNacional() {
   useEffect(() => {
     carregar();
   }, []);
+
+  async function chamar(fn: string, args: Record<string, unknown>, ok: string) {
+    const { error } = await supabase.rpc(fn as never, args as never);
+    if (error) aviso.erro(mensagemErro(error));
+    else {
+      aviso.sucesso(ok);
+      carregar();
+    }
+  }
+  async function descartar(n: NfseRecebida) {
+    const motivo = await pedirMotivo({
+      titulo: `Tirar a NFS-e ${n.numero} da entrada pelo app?`,
+      texto: "Ela continua na lista; só não será lançada pelo robô.",
+      motivosRapidos: ["Vou lançar à mão no ERP", "Nota de pedido de compra", "Nota com problema (pedir correção)"],
+      rotuloConfirmar: "Descartar",
+    });
+    if (motivo) chamar("nfse_descartar", { p_chave: n.chave, p_motivo: motivo }, "Nota descartada da entrada pelo app.");
+  }
+  async function devolver(n: NfseRecebida) {
+    const ok = await confirmar({
+      titulo: `Voltar a NFS-e ${n.numero} para conferência?`,
+      texto: "O robô para de lançar esta nota até você aprovar de novo.",
+      rotuloConfirmar: "Voltar para conferência",
+    });
+    if (ok) chamar("nfse_devolver", { p_chave: n.chave }, "Nota voltou para conferência.");
+  }
 
   const filtradas = useMemo(() => filtrarNfse(notas || [], filtro, busca), [notas, filtro, busca]);
 
@@ -115,12 +155,13 @@ export function NfsePortalNacional() {
                 <th className="text-left px-3 py-2 hidden xl:table-cell">Serviço</th>
                 <th className="text-right px-3 py-2">Valor</th>
                 <th className="text-left px-3 py-2">Situação no ERP</th>
+                <th className="text-left px-3 py-2">Entrada pelo app</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {filtradas.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="p-6 text-center text-slate-500">
+                  <td colSpan={8} className="p-6 text-center text-slate-500">
                     {notas.length === 0 ? "O robô ainda não trouxe nenhuma NFS-e do portal nacional." : "Nenhuma NFS-e com esse filtro."}
                   </td>
                 </tr>
@@ -149,15 +190,103 @@ export function NfsePortalNacional() {
                       </span>
                     )}
                   </td>
+                  <td className="px-3 py-2 min-w-[10rem]">
+                    <CelulaEntrada
+                      nota={n}
+                      entrada={entradas.get(n.chave) || null}
+                      podeLancar={podeLancar}
+                      onConferir={() => setConferindo(n)}
+                      onDescartar={() => descartar(n)}
+                      onDevolver={() => devolver(n)}
+                      onReabrir={() => chamar("nfse_reabrir", { p_chave: n.chave }, "Nota voltou para a fila.")}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {conferindo && entradas.get(conferindo.chave) && (
+          <ModalConferirNfse
+            nota={conferindo}
+            entrada={entradas.get(conferindo.chave)!}
+            onFechar={() => setConferindo(null)}
+            onAprovada={() => {
+              setConferindo(null);
+              carregar();
+            }}
+          />
+        )}
         {filtradas.length > 500 && (
           <p className="p-3 text-xs text-slate-500 border-t">Mostrando 500 de {filtradas.length}. Use a busca ou exporte para ver todas.</p>
         )}
       </div>
+    </div>
+  );
+}
+
+function CelulaEntrada({
+  nota,
+  entrada,
+  podeLancar,
+  onConferir,
+  onDescartar,
+  onDevolver,
+  onReabrir,
+}: {
+  nota: NfseRecebida;
+  entrada: EntradaNfse | null;
+  podeLancar: boolean;
+  onConferir: () => void;
+  onDescartar: () => void;
+  onDevolver: () => void;
+  onReabrir: () => void;
+}) {
+  if (!entrada) return <span className="text-xs text-slate-400">—</span>;
+  const st = STATUS_ENTRADA_NFSE[entrada.status];
+  const botao = "text-xs font-semibold underline-offset-2 hover:underline";
+  const vivaNoErp = !nota.cancelada && !["lancada", "sem_financeiro"].includes(nota.situacao_erp);
+  if (entrada.sugestao?.bloqueio && entrada.status === "pendente")
+    return (
+      <p className="text-xs text-slate-500" title={entrada.sugestao.bloqueio}>
+        Lançar à mão: {entrada.sugestao.bloqueio.split(":")[0]}
+      </p>
+    );
+  return (
+    <div className="space-y-1">
+      <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold ${st.cor}`}>
+        {st.rotulo}
+        {entrada.nr_ad ? ` · AD ${entrada.nr_ad}` : ""}
+      </span>
+      {entrada.status === "erro" && entrada.mensagem && <p className="text-xs text-red-700">{entrada.mensagem}</p>}
+      {entrada.status === "descartada" && entrada.motivo_descarte && <p className="text-xs text-slate-500">{entrada.motivo_descarte}</p>}
+      {entrada.nome_fiscal && ["aprovada", "pronta", "gravando", "gravada"].includes(entrada.status) && (
+        <p className="text-xs text-slate-500">por {entrada.nome_fiscal}</p>
+      )}
+      {podeLancar && (
+        <div className="flex flex-wrap gap-x-3">
+          {podeConferirNfse(nota, entrada) && (
+            <button type="button" className={`${botao} text-indigo-700`} onClick={onConferir}>
+              {entrada.status === "erro" ? "Corrigir e lançar" : "Conferir e lançar"}
+            </button>
+          )}
+          {["aprovada", "pronta", "erro"].includes(entrada.status) && (
+            <button type="button" className={`${botao} text-slate-600`} onClick={onDevolver}>
+              Voltar para conferência
+            </button>
+          )}
+          {["pendente", "aprovada", "pronta", "erro"].includes(entrada.status) && (
+            <button type="button" className={`${botao} text-slate-600`} onClick={onDescartar}>
+              Descartar
+            </button>
+          )}
+          {entrada.status === "descartada" && vivaNoErp && (
+            <button type="button" className={`${botao} text-slate-600`} onClick={onReabrir}>
+              Voltar para a fila
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

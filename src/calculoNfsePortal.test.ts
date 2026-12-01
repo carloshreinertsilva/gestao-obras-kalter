@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { filtrarNfse, type NfseRecebida } from "./calculoNfsePortal";
+import {
+  filtrarNfse, formularioInicial, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
+} from "./calculoNfsePortal";
 
 const nota = (p: Partial<NfseRecebida>): NfseRecebida => ({
   chave: "1".repeat(50), numero: "10", emitido_em: "2026-11-10", competencia: null, municipio: "Joinville",
@@ -29,5 +31,59 @@ describe("filtrarNfse", () => {
     expect(chaves(filtrarNfse(notas, "todas", "rumo"))).toEqual(["c"]);
     expect(chaves(filtrarNfse(notas, "todas", "24157"))).toEqual(["b"]);
     expect(chaves(filtrarNfse(notas, "todas", "11.222.333/0001"))).toEqual(["c"]);
+  });
+});
+
+describe("entrada da NFS-e pelo app", () => {
+  const n = nota({ emitido_em: "2026-11-20", servico: "manutenção   de   rede" });
+  const entrada = (p: Partial<EntradaNfse>): EntradaNfse => ({
+    chave: n.chave, status: "pendente",
+    sugestao: { projeto: "9.100", conta: 3051002018, prazo_dias: 10, serie: "700", pedidos_abertos: [] },
+    dados: null, nome_fiscal: null, aprovado_em: null, plano: null, nr_ad: null, gravado_em: null, mensagem: null,
+    motivo_descarte: null, ...p,
+  });
+  const hoje = "2026-12-01";
+
+  it("formulario inicial usa a sugestao, hoje e o prazo do fornecedor", () => {
+    expect(formularioInicial(n, entrada({}), hoje)).toEqual({
+      data_entrada: "2026-12-01", vencimento: "2026-12-11", projeto: "9.100", conta: "3051002018",
+      descricao: "MANUTENÇÃO DE REDE", serie: "700", sem_pedido: false,
+    });
+  });
+  it("depois de recusa, volta com o que o fiscal aprovou", () => {
+    const dados = { data_entrada: "2026-11-28", vencimento: "2026-12-05", projeto: "1.100", conta: "3051002040", descricao: "X", serie: "NFS", sem_pedido: true };
+    expect(formularioInicial(n, entrada({ status: "erro", dados }), hoje)).toMatchObject({
+      data_entrada: "2026-11-28", vencimento: "2026-12-05", projeto: "1.100", sem_pedido: true,
+    });
+  });
+  it("sem sugestao: prazo padrao de 7 dias e serie NFS", () => {
+    expect(formularioInicial(n, entrada({ sugestao: {} }), "2026-12-30")).toMatchObject({ vencimento: "2027-01-06", serie: "NFS", projeto: "" });
+  });
+  it("valida como a nfse_aprovar", () => {
+    const ok = formularioInicial(n, entrada({}), hoje);
+    expect(validarFormularioNfse(ok, n, entrada({}), hoje)).toEqual([]);
+    expect(validarFormularioNfse({ ...ok, data_entrada: "2026-11-01" }, n, entrada({}), hoje)).toContain("A data de entrada não pode ser antes da emissão.");
+    expect(validarFormularioNfse({ ...ok, data_entrada: "2026-12-05", vencimento: "2026-12-20" }, n, entrada({}), hoje)).toEqual([
+      "A data de entrada não pode ser no futuro.",
+    ]);
+    expect(validarFormularioNfse({ ...ok, vencimento: "2026-11-30" }, n, entrada({}), hoje)).toContain("O vencimento não pode ser antes da data de entrada.");
+    expect(validarFormularioNfse({ ...ok, projeto: "9" }, n, entrada({}), hoje)).toHaveLength(1);
+    expect(validarFormularioNfse({ ...ok, conta: "305.10" }, n, entrada({}), hoje)).toHaveLength(1);
+    expect(validarFormularioNfse({ ...ok, descricao: "x".repeat(97) }, n, entrada({}), hoje)).toHaveLength(1);
+  });
+  it("pedido aberto exige a confirmacao", () => {
+    const e = entrada({ sugestao: { pedidos_abertos: [6481] } });
+    const f = formularioInicial(n, entrada({}), hoje);
+    expect(validarFormularioNfse(f, n, e, hoje)).toHaveLength(1);
+    expect(validarFormularioNfse({ ...f, sem_pedido: true }, n, e, hoje)).toEqual([]);
+  });
+  it("quando o botao aparece", () => {
+    expect(podeConferirNfse(n, entrada({}))).toBe(true);
+    expect(podeConferirNfse(n, entrada({ status: "erro" }))).toBe(true);
+    expect(podeConferirNfse(n, entrada({ status: "pronta" }))).toBe(false);
+    expect(podeConferirNfse(n, entrada({ sugestao: { bloqueio: "retencao" } }))).toBe(false);
+    expect(podeConferirNfse(n, null)).toBe(false);
+    expect(podeConferirNfse({ ...n, situacao_erp: "lancada" }, entrada({}))).toBe(false);
+    expect(podeConferirNfse({ ...n, cancelada: true }, entrada({}))).toBe(false);
   });
 });
