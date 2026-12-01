@@ -185,8 +185,11 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
   const d = entrada?.dados || {};
   const dataEntrada = d.data_entrada || hoje;
   const prazo = s.prazo_dias ?? 7;
-  const nrSc = d.nr_solico ?? s.sc_sugerida ?? null;
-  const tipo: 1 | 2 = d.tipo ? (Number(d.tipo) === 1 ? 1 : 2) : nrSc ? 1 : 2;
+  // Fornecedor com SC que comporta a nota (saldo >= nota): o padrao e lancar PELO PEDIDO (pedido do Carlos, 01/12/2026),
+  // para o app nunca sugerir despesa quando ha pedido. SC marcada: a sugerida pelo robo ou a unica utilizavel.
+  const usaveis = (s.scs_abertas || []).filter((sc) => !motivoScIndisponivel(sc, nota));
+  const nrSc = d.nr_solico ?? s.sc_sugerida ?? (usaveis.length === 1 ? usaveis[0].sc_nr_solico : null);
+  const tipo: 1 | 2 = d.tipo ? (Number(d.tipo) === 1 ? 1 : 2) : nrSc || usaveis.length ? 1 : 2;
   if (tipo === 1 && nrSc && !d.tipo) {
     const sc = (s.scs_abertas || []).find((x) => x.sc_nr_solico === nrSc);
     if (sc)

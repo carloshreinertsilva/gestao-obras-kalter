@@ -216,3 +216,27 @@ describe("retencoes na conferencia", () => {
     expect(vencimentoRetencao("2026-07-10", 15)).toBe("2026-08-14");
   });
 });
+
+describe("tipo padrao quando ha pedido", () => {
+  const n = nota({ emitido_em: "2026-11-24", valor: 22650 });
+  const sc = (p: Partial<ScAberta>): ScAberta => ({
+    sc_nr_solico: 22785, pcd_nr_pedido: 5755, sc_cod_mater: 133, material: "Servico de engenharia", projeto: "2098.490",
+    conta: 3010307003, qtd: 1, valor: 30200, saldo: 30200, prazo_dias: 15, cnd_parcelas: 1, cadastro: 20260902, ...p,
+  });
+  const ent = (scs: ScAberta[]): EntradaNfse => ({
+    chave: n.chave, status: "pendente", dados: null, nome_fiscal: null, aprovado_em: null, plano: null, nr_ad: null,
+    gravado_em: null, mensagem: null, motivo_descarte: null,
+    sugestao: { projeto: "2098.490", conta: 3010307003, descricao: "X", pedidos_abertos: [5755], scs_abertas: scs },
+  });
+  it("uma SC com saldo maior que a nota: pelo pedido, ja marcada (medicao parcial)", () => {
+    expect(formularioInicial(n, ent([sc({})]), "2026-12-01")).toMatchObject({ tipo: 1, nr_solico: 22785, projeto: "2098.490" });
+  });
+  it("varias SCs utilizaveis: pelo pedido, o fiscal escolhe a SC", () => {
+    const f = formularioInicial(n, ent([sc({}), sc({ sc_nr_solico: 22786 })]), "2026-12-01");
+    expect([f.tipo, f.nr_solico]).toEqual([1, null]);
+    expect(validarFormularioNfse(f, n, ent([sc({}), sc({ sc_nr_solico: 22786 })]), "2026-12-01")).toContain("Escolha a SC do pedido.");
+  });
+  it("nenhuma SC comporta a nota: despesa (com a confirmacao do pedido aberto)", () => {
+    expect(formularioInicial(n, ent([sc({ saldo: 1000 })]), "2026-12-01").tipo).toBe(2);
+  });
+});
