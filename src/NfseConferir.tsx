@@ -10,7 +10,7 @@ import { mensagemErro } from "./erros";
 import { formatarDataSegura, formatarMoeda } from "./utils";
 import { CampoBusca } from "./CampoBusca";
 import {
-  aplicarSc, avisoDataSc, dataErp, formularioInicial, motivoScIndisponivel, vencimentoRetencao, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
+  aplicarSc, avisoDataSc, dataErp, formularioInicial, medicaoSc, motivoScIndisponivel, saldoSc, vencimentoRetencao, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
   type NfseRecebida, type OpcaoBusca,
 } from "./calculoNfsePortal";
 
@@ -200,7 +200,7 @@ export function ModalConferirNfse({
                   <th className="w-8 px-3 py-2" />
                   <th className="px-3 py-2">SC / pedido</th>
                   <th className="px-3 py-2">Serviço</th>
-                  <th className="px-3 py-2 text-right">Valor</th>
+                  <th className="px-3 py-2 text-right">Saldo</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -237,8 +237,19 @@ export function ModalConferirNfse({
                           {motivo ? ` · ${motivo}` : ""}
                         </p>
                         {avisoData && <p className="text-xs font-medium text-amber-700">{avisoData}: confira se é desta nota</p>}
+                        {!motivo && marcada && medicaoSc(sc, nota).parcial && (
+                          <p className="text-xs font-medium text-indigo-700">
+                            Medição parcial: esta nota baixa {formatarMoeda(Number(nota.valor))}; ficam {formatarMoeda(medicaoSc(sc, nota).restante)} em
+                            aberto na SC
+                          </p>
+                        )}
                       </td>
-                      <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums font-medium">{formatarMoeda(Number(sc.valor))}</td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                        <p className="font-medium">{formatarMoeda(saldoSc(sc))}</p>
+                        {saldoSc(sc) < Number(sc.valor) - 0.01 && (
+                          <p className="text-xs text-slate-500">de {formatarMoeda(Number(sc.valor))}</p>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}

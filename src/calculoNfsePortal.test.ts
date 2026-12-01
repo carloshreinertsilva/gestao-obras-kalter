@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  aplicarSc, avisoDataSc, buscarOpcoes, vencimentoRetencao, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
+  aplicarSc, avisoDataSc, buscarOpcoes, medicaoSc, vencimentoRetencao, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
   type OpcaoBusca, type ScAberta, situacaoLinha,
 } from "./calculoNfsePortal";
 
@@ -172,11 +172,14 @@ describe("entrada pelo pedido de compra", () => {
   });
   it("SC com valor, quantidade ou parcelas fora da regra nao pode", () => {
     expect(motivoScIndisponivel(sc({}), n)).toBeNull();
-    expect(motivoScIndisponivel(sc({ valor: 149 }), n)).toMatch(/medição parcial/);
+    expect(motivoScIndisponivel(sc({ valor: 149 }), n)).toMatch(/maior que o saldo/);
+    expect(motivoScIndisponivel(sc({ valor: 300 }), n)).toBeNull();                       // medicao parcial pode
     expect(motivoScIndisponivel(sc({ qtd: 2 }), n)).toMatch(/quantidade/);
     expect(motivoScIndisponivel(sc({ cnd_parcelas: 3 }), n)).toMatch(/parcela/);
     const e = entrada({ scs_abertas: [sc({ valor: 149 })] });
     const f = aplicarSc(formularioInicial(n, e, "2026-12-01"), sc({ valor: 149 }), n);
+    expect(medicaoSc(sc({ valor: 30200, saldo: 30200 }), nota({ valor: 22650 }))).toEqual({ parcial: true, restante: 7550, fecha: false });
+    expect(medicaoSc(sc({ valor: 30200, saldo: 7550.8 }), nota({ valor: 7550 }))).toEqual({ parcial: false, restante: 0, fecha: true });
     expect(validarFormularioNfse(f, n, e, "2026-12-01")[0]).toMatch(/não pode ser usada/);
   });
 });

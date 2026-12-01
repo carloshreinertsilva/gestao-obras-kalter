@@ -104,6 +104,19 @@ export interface ScAberta {
   cnd_parcelas?: number | null;
   /** cadastro da SC, AAAAMMDD */
   cadastro?: number | null;
+  /** ja recebido (quantidade) e saldo em R$ (medicoes parciais anteriores) */
+  recebida?: number | null;
+  saldo?: number | null;
+}
+
+/** Saldo em aberto da SC (R$): o informado pelo robo ou, sem ele, o valor inteiro. */
+export const saldoSc = (sc: ScAberta) => Number(sc.saldo ?? sc.valor);
+
+/** Medicao desta nota na SC: quanto fica em aberto e se a SC fecha (sobra ate R$ 1,00 fecha, como o robo). */
+export function medicaoSc(sc: ScAberta, nota: NfseRecebida): { parcial: boolean; restante: number; fecha: boolean } {
+  const restante = Math.round((saldoSc(sc) - Number(nota.valor)) * 100) / 100;
+  const fecha = restante <= 1;
+  return { parcial: !fecha, restante: fecha ? 0 : restante, fecha };
 }
 
 /** Data AAAAMMDD do ERP -> AAAA-MM-DD (ou null). */
@@ -214,7 +227,7 @@ export function aplicarSc(f: DadosEntradaNfse, sc: ScAberta, nota: NfseRecebida)
 
 /** A SC pode ser escolhida? (mesmo valor da nota, quantidade 1, 1 parcela) - motivo quando nao pode. */
 export function motivoScIndisponivel(sc: ScAberta, nota: NfseRecebida): string | null {
-  if (Math.abs(Number(sc.valor) - Number(nota.valor)) >= 0.01) return "valor diferente da nota (medição parcial: lançar à mão)";
+  if (Number(nota.valor) > saldoSc(sc) + 0.01) return "nota maior que o saldo da SC (aditivo ou preço diferente: lançar à mão)";
   if (Number(sc.qtd) !== 1) return "quantidade diferente de 1";
   if (Number(sc.cnd_parcelas || 1) > 1) return "pedido em mais de uma parcela";
   return null;
