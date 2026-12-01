@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  aplicarSc, buscarOpcoes, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
+  aplicarSc, avisoDataSc, buscarOpcoes, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
   type OpcaoBusca, type ScAberta, situacaoLinha,
 } from "./calculoNfsePortal";
 
@@ -178,5 +178,18 @@ describe("entrada pelo pedido de compra", () => {
     const e = entrada({ scs_abertas: [sc({ valor: 149 })] });
     const f = aplicarSc(formularioInicial(n, e, "2026-12-01"), sc({ valor: 149 }), n);
     expect(validarFormularioNfse(f, n, e, "2026-12-01")[0]).toMatch(/não pode ser usada/);
+  });
+});
+
+describe("data da SC x emissao da nota", () => {
+  const n = nota({ emitido_em: "2026-04-21", valor: 150 });
+  const sc = (cadastro: number): ScAberta => ({
+    sc_nr_solico: 1, pcd_nr_pedido: 1, sc_cod_mater: 1, material: "X", projeto: "1.100", conta: 1, qtd: 1, valor: 150, cadastro,
+  });
+  it("avisa so quando a SC e de mais de 31 dias depois", () => {
+    expect(avisoDataSc(sc(20260401), n)).toBeNull();
+    expect(avisoDataSc(sc(20260520), n)).toBeNull();
+    expect(avisoDataSc(sc(20260601), n)).toBe("SC criada 41 dias depois da nota");
+    expect(avisoDataSc(sc(20261130), n)).toBe("SC criada 7 meses depois da nota");
   });
 });

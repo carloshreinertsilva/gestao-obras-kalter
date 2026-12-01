@@ -80,6 +80,22 @@ export interface ScAberta {
   cnd_descricao?: string | null;
   prazo_dias?: number | null;
   cnd_parcelas?: number | null;
+  /** cadastro da SC, AAAAMMDD */
+  cadastro?: number | null;
+}
+
+/** Data AAAAMMDD do ERP -> AAAA-MM-DD (ou null). */
+export function dataErp(v: number | null | undefined): string | null {
+  const s = String(v ?? "");
+  return /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : null;
+}
+
+/** Aviso quando a SC foi criada mais de 31 dias depois da emissao da nota (provavel outra nota; o robo nao pre-seleciona). */
+export function avisoDataSc(sc: ScAberta, nota: NfseRecebida): string | null {
+  const cad = dataErp(sc.cadastro);
+  if (!cad || cad <= somarDias(nota.emitido_em, 31)) return null;
+  const dias = Math.round((Date.parse(cad) - Date.parse(nota.emitido_em)) / 86400000);
+  return dias >= 60 ? `SC criada ${Math.round(dias / 30)} meses depois da nota` : `SC criada ${dias} dias depois da nota`;
 }
 
 export interface DadosEntradaNfse {

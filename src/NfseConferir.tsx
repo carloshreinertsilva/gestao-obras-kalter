@@ -10,7 +10,7 @@ import { mensagemErro } from "./erros";
 import { formatarDataSegura, formatarMoeda } from "./utils";
 import { CampoBusca } from "./CampoBusca";
 import {
-  aplicarSc, formularioInicial, motivoScIndisponivel, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
+  aplicarSc, avisoDataSc, dataErp, formularioInicial, motivoScIndisponivel, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
   type NfseRecebida, type OpcaoBusca,
 } from "./calculoNfsePortal";
 
@@ -205,6 +205,7 @@ export function ModalConferirNfse({
               <tbody className="divide-y divide-slate-100">
                 {scs.map((sc) => {
                   const motivo = motivoScIndisponivel(sc, nota);
+                  const avisoData = motivo ? null : avisoDataSc(sc, nota);
                   const marcada = f.nr_solico === sc.sc_nr_solico;
                   return (
                     <tr
@@ -225,6 +226,7 @@ export function ModalConferirNfse({
                       <td className="px-3 py-2 whitespace-nowrap tabular-nums">
                         <p className="font-medium text-slate-800">SC {sc.sc_nr_solico}</p>
                         <p className="text-xs text-slate-500">pedido {sc.pcd_nr_pedido}</p>
+                        {dataErp(sc.cadastro) && <p className="text-xs text-slate-500">de {formatarDataSegura(dataErp(sc.cadastro))}</p>}
                       </td>
                       <td className="px-3 py-2">
                         <p className={motivo ? "" : "text-slate-800"}>{sc.material}</p>
@@ -233,6 +235,7 @@ export function ModalConferirNfse({
                           {sc.cnd_descricao ? ` · ${sc.cnd_descricao}` : ""}
                           {motivo ? ` · ${motivo}` : ""}
                         </p>
+                        {avisoData && <p className="text-xs font-medium text-amber-700">{avisoData}: confira se é desta nota</p>}
                       </td>
                       <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums font-medium">{formatarMoeda(Number(sc.valor))}</td>
                     </tr>
