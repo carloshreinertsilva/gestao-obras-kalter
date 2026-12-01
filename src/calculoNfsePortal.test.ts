@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buscarOpcoes, filtrarNfse, formularioInicial, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
-  type OpcaoBusca,
+  type OpcaoBusca, situacaoLinha,
 } from "./calculoNfsePortal";
 
 const nota = (p: Partial<NfseRecebida>): NfseRecebida => ({
@@ -112,5 +112,34 @@ describe("busca de conta e projeto", () => {
   });
   it("sem termo devolve as primeiras; respeita o limite", () => {
     expect(buscarOpcoes(contas, "  ", 2)).toHaveLength(2);
+  });
+});
+
+describe("situacao unica da linha", () => {
+  const n = nota({});
+  const e = (p: Partial<EntradaNfse>): EntradaNfse => ({
+    chave: n.chave, status: "pendente", sugestao: {}, dados: null, nome_fiscal: null, aprovado_em: null, plano: null,
+    nr_ad: null, gravado_em: null, mensagem: null, motivo_descarte: null, ...p,
+  });
+  it("ERP manda quando a nota ja entrou ou esta cancelada", () => {
+    expect(situacaoLinha({ ...n, situacao_erp: "lancada", nr_ad: 24157 }, e({}), true)).toMatchObject({ rotulo: "Lançada", detalhe: "AD 24157", secundarias: [] });
+    expect(situacaoLinha({ ...n, cancelada: true }, e({}), true).rotulo).toBe("Cancelada");
+    expect(situacaoLinha({ ...n, situacao_erp: "sem_cadastro" }, null, true).rotulo).toBe("Prestador sem cadastro");
+  });
+  it("fila do app: conferir, bloqueio, pronta, recusada, descartada", () => {
+    expect(situacaoLinha(n, e({}), true)).toMatchObject({ rotulo: "A conferir", principal: "conferir", secundarias: ["descartar"] });
+    expect(situacaoLinha(n, e({ sugestao: { bloqueio: "Nota com retencao (ISS): fora" } }), true)).toMatchObject({
+      rotulo: "Lançar à mão", detalhe: "Nota com retencao (ISS)", principal: undefined,
+    });
+    expect(situacaoLinha(n, e({ status: "pronta", nome_fiscal: "Carlos" }), true)).toMatchObject({
+      rotulo: "Pronta para lançar", detalhe: "Aprovada por Carlos", secundarias: ["devolver", "descartar"],
+    });
+    expect(situacaoLinha(n, e({ status: "erro", mensagem: "Projeto fechado" }), true)).toMatchObject({ principal: "corrigir", detalhe: "Projeto fechado" });
+    expect(situacaoLinha(n, e({ status: "descartada" }), true).secundarias).toEqual(["reabrir"]);
+    expect(situacaoLinha(n, e({ status: "gravada", nr_ad: 24263 }), true)).toMatchObject({ rotulo: "Lançada", detalhe: "AD 24263 · pelo app" });
+  });
+  it("quem nao lanca ve a situacao sem acoes", () => {
+    const x = situacaoLinha(n, e({}), false);
+    expect([x.rotulo, x.principal, x.secundarias]).toEqual(["A conferir", undefined, []]);
   });
 });

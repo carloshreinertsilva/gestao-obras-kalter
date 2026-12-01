@@ -12,7 +12,7 @@ import { BotaoExportar, numCsv, useFiltroSalvo } from "./modulos_lista";
 import { exportarCsv, formatarDataSegura, formatarMoeda } from "./utils";
 import { mensagemErro } from "./erros";
 import {
-  STATUS_ENTRADA_NFSE, SITUACAO_NFSE, filtrarNfse, podeConferirNfse, type EntradaNfse, type FiltroNfse, type NfseRecebida,
+  ROTULO_ACAO_NFSE, SITUACAO_NFSE, filtrarNfse, situacaoLinha, type AcaoNfse, type EntradaNfse, type FiltroNfse, type NfseRecebida,
 } from "./calculoNfsePortal";
 
 const num = (v: number | string | null | undefined) => (v === null || v === undefined || v === "" ? 0 : Number(v));
@@ -86,18 +86,26 @@ export function NfsePortalNacional({ usuario }: { usuario?: Usuario | null }) {
     if (ok) chamar("nfse_devolver", { p_chave: n.chave }, "Nota voltou para conferência.");
   }
 
+  function acionar(a: AcaoNfse, n: NfseRecebida) {
+    if (a === "conferir" || a === "corrigir") setConferindo(n);
+    else if (a === "descartar") descartar(n);
+    else if (a === "devolver") devolver(n);
+    else chamar("nfse_reabrir", { p_chave: n.chave }, "Nota voltou para a fila.");
+  }
+
   const filtradas = useMemo(() => filtrarNfse(notas || [], filtro, busca), [notas, filtro, busca]);
 
   if (notas === null && !erro) return <p className="p-6 text-sm text-slate-500">Carregando NFS-e do portal nacional…</p>;
   if (notas === null) return <ErroCarga mensagem="Não foi possível carregar as NFS-e do portal nacional." detalhe={erro} onTentar={carregar} />;
 
-  const validas = notas.filter((n) => !n.cancelada);
-  const mesAtual = new Date().toISOString().slice(0, 7);
-  const indicadores: [string, NfseRecebida[], string][] = [
-    ["Não lançadas no ERP", validas.filter((n) => n.situacao_erp === "nao_lancada"), "text-red-600"],
-    ["Prestador sem cadastro", validas.filter((n) => n.situacao_erp === "sem_cadastro"), "text-amber-700"],
-    ["Entrada sem financeiro", validas.filter((n) => n.situacao_erp === "sem_financeiro"), "text-amber-700"],
-    ["Recebidas no mês", validas.filter((n) => n.emitido_em.slice(0, 7) === mesAtual), "text-slate-800"],
+  const validas = notas.filter((n) => !n.cancelada && n.situacao_erp !== "lancada");
+  const situacoes = new Map(validas.map((n) => [n.chave, situacaoLinha(n, entradas.get(n.chave) || null, false).rotulo]));
+  const com = (...rotulos: string[]) => validas.filter((n) => rotulos.includes(situacoes.get(n.chave) || ""));
+  const indicadores: [string, NfseRecebida[], string, string][] = [
+    ["A conferir", com("A conferir", "Recusada pelo robô"), "text-sky-700", "o fiscal confere e aprova no app"],
+    ["Prontas para lançar", com("Robô conferindo", "Pronta para lançar", "Lançando no ERP"), "text-indigo-700", "aprovadas, o robô lança no ERP"],
+    ["Lançar à mão", com("Lançar à mão", "Prestador sem cadastro", "Não lançada"), "text-amber-700", "retenção, sem cadastro ou fora da fila"],
+    ["Sem entrada no ERP", validas.filter((n) => n.situacao_erp !== "sem_financeiro"), "text-red-600", "todas as notas ainda não lançadas"],
   ];
 
   return (
@@ -107,11 +115,14 @@ export function NfsePortalNacional({ usuario }: { usuario?: Usuario | null }) {
         notas de municípios que ainda não enviam ao portal nacional podem não aparecer.
       </p>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {indicadores.map(([rotulo, lista, cor]) => (
-          <div key={rotulo} className="bg-white p-4 rounded-xl shadow-sm border">
-            <p className="text-xs text-slate-500 font-bold uppercase">{rotulo}</p>
-            <p className={`text-2xl font-bold mt-1 ${cor}`}>{lista.length}</p>
-            <p className="text-xs text-slate-500">{formatarMoeda(lista.reduce((a, n) => a + num(n.valor), 0))}</p>
+        {indicadores.map(([rotulo, lista, cor, dica]) => (
+          <div key={rotulo} className="bg-white px-4 py-3 rounded-xl shadow-sm border">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{rotulo}</p>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className={`text-2xl font-bold tabular-nums ${cor}`}>{lista.length}</span>
+              <span className="text-sm text-slate-500 tabular-nums">{formatarMoeda(lista.reduce((a, n) => a + num(n.valor), 0))}</span>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">{dica}</p>
           </div>
         ))}
       </div>
@@ -146,63 +157,84 @@ export function NfsePortalNacional({ usuario }: { usuario?: Usuario | null }) {
         {erro && <ErroCarga compacto mensagem="Não foi possível atualizar a lista (mostrando a última carregada)." detalhe={erro} onTentar={carregar} />}
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-500 uppercase">
-              <tr>
-                <th className="text-left px-3 py-2">Emissão</th>
-                <th className="text-left px-3 py-2">NFS-e</th>
-                <th className="text-left px-3 py-2">Prestador</th>
-                <th className="text-left px-3 py-2 hidden lg:table-cell">Município</th>
-                <th className="text-left px-3 py-2 hidden xl:table-cell">Serviço</th>
-                <th className="text-right px-3 py-2">Valor</th>
-                <th className="text-left px-3 py-2">Situação no ERP</th>
-                <th className="text-left px-3 py-2">Entrada pelo app</th>
+            <thead className="bg-slate-50 border-b">
+              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <th className="px-4 py-3 whitespace-nowrap">Emissão</th>
+                <th className="px-4 py-3 whitespace-nowrap">NFS-e</th>
+                <th className="px-4 py-3">Prestador</th>
+                <th className="px-4 py-3 hidden xl:table-cell">Serviço</th>
+                <th className="px-4 py-3 text-right">Valor</th>
+                <th className="px-4 py-3">Situação</th>
+                {podeLancar && <th className="px-4 py-3 text-right">Ações</th>}
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody className="divide-y divide-slate-100">
               {filtradas.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="p-6 text-center text-slate-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                     {notas.length === 0 ? "O robô ainda não trouxe nenhuma NFS-e do portal nacional." : "Nenhuma NFS-e com esse filtro."}
                   </td>
                 </tr>
               )}
-              {filtradas.slice(0, 500).map((n) => (
-                <tr key={n.chave} className={n.cancelada ? "text-slate-400 line-through" : ""}>
-                  <td className="px-3 py-2 whitespace-nowrap">{formatarDataSegura(n.emitido_em)}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">{n.numero}</td>
-                  <td className="px-3 py-2">
-                    <p className="font-semibold">{n.prestador_nome}</p>
-                    <p className="text-xs text-slate-500">{cnpjFmt(n.prestador_cnpj)}</p>
-                  </td>
-                  <td className="px-3 py-2 hidden lg:table-cell">{n.municipio}</td>
-                  <td className="px-3 py-2 hidden xl:table-cell max-w-xs truncate" title={n.servico || ""}>{n.servico}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">
-                    {formatarMoeda(num(n.valor))}
-                    {n.iss_retido && <p className="text-xs text-slate-500">ISS retido</p>}
-                  </td>
-                  <td className="px-3 py-2">
-                    {n.cancelada ? (
-                      <span className="text-xs">{n.substituida ? "Substituída" : "Cancelada"}</span>
-                    ) : (
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold ${SITUACAO_NFSE[n.situacao_erp].cor}`}>
-                        {SITUACAO_NFSE[n.situacao_erp].rotulo}
-                        {n.nr_ad ? ` · AD ${n.nr_ad}` : ""}
+              {filtradas.slice(0, 500).map((n) => {
+                const sit = situacaoLinha(n, entradas.get(n.chave) || null, podeLancar);
+                const acoes: [AcaoNfse, boolean][] = [
+                  ...(sit.principal ? [[sit.principal, true] as [AcaoNfse, boolean]] : []),
+                  ...sit.secundarias.map((a) => [a, false] as [AcaoNfse, boolean]),
+                ];
+                return (
+                  <tr key={n.chave} className={`align-middle hover:bg-slate-50 ${n.cancelada ? "text-slate-400" : "text-slate-700"}`}>
+                    <td className="px-4 py-3 whitespace-nowrap tabular-nums">{formatarDataSegura(n.emitido_em)}</td>
+                    <td className="px-4 py-3 whitespace-nowrap tabular-nums">{n.numero}</td>
+                    <td className="px-4 py-3 min-w-[14rem]">
+                      <p className={`font-medium text-slate-800 leading-snug ${n.cancelada ? "line-through text-slate-400" : ""}`}>{n.prestador_nome}</p>
+                      <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                        {cnpjFmt(n.prestador_cnpj)}
+                        {n.municipio ? ` · ${n.municipio}` : ""}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 hidden xl:table-cell max-w-[18rem]">
+                      <p className="truncate text-slate-600" title={n.servico || ""}>{n.servico}</p>
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <p className="font-medium tabular-nums text-slate-800">{formatarMoeda(num(n.valor))}</p>
+                      {(n.iss_retido || (n.valor_liquido !== null && num(n.valor_liquido) < num(n.valor) - 0.01)) && (
+                        <p className="mt-0.5 text-xs text-slate-500 tabular-nums">líquido {formatarMoeda(num(n.valor_liquido ?? n.valor))}</p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 min-w-[11rem] max-w-[16rem]">
+                      <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${sit.cor}`}>
+                        {sit.rotulo}
                       </span>
+                      {sit.detalhe && (
+                        <p className="mt-1 truncate text-xs text-slate-500" title={sit.detalhe}>
+                          {sit.detalhe}
+                        </p>
+                      )}
+                    </td>
+                    {podeLancar && (
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2">
+                          {acoes.map(([a, principal]) => (
+                            <button
+                              key={a}
+                              type="button"
+                              onClick={() => acionar(a, n)}
+                              className={
+                                principal
+                                  ? "rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+                                  : "rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                              }
+                            >
+                              {ROTULO_ACAO_NFSE[a]}
+                            </button>
+                          ))}
+                        </div>
+                      </td>
                     )}
-                  </td>
-                  <td className="px-3 py-2 min-w-[10rem]">
-                    <CelulaEntrada
-                      nota={n}
-                      entrada={entradas.get(n.chave) || null}
-                      podeLancar={podeLancar}
-                      onConferir={() => setConferindo(n)}
-                      onDescartar={() => descartar(n)}
-                      onDevolver={() => devolver(n)}
-                      onReabrir={() => chamar("nfse_reabrir", { p_chave: n.chave }, "Nota voltou para a fila.")}
-                    />
-                  </td>
-                </tr>
-              ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -225,68 +257,3 @@ export function NfsePortalNacional({ usuario }: { usuario?: Usuario | null }) {
   );
 }
 
-function CelulaEntrada({
-  nota,
-  entrada,
-  podeLancar,
-  onConferir,
-  onDescartar,
-  onDevolver,
-  onReabrir,
-}: {
-  nota: NfseRecebida;
-  entrada: EntradaNfse | null;
-  podeLancar: boolean;
-  onConferir: () => void;
-  onDescartar: () => void;
-  onDevolver: () => void;
-  onReabrir: () => void;
-}) {
-  if (!entrada) return <span className="text-xs text-slate-400">—</span>;
-  const st = STATUS_ENTRADA_NFSE[entrada.status];
-  const botao = "text-xs font-semibold underline-offset-2 hover:underline";
-  const vivaNoErp = !nota.cancelada && !["lancada", "sem_financeiro"].includes(nota.situacao_erp);
-  if (entrada.sugestao?.bloqueio && entrada.status === "pendente")
-    return (
-      <p className="text-xs text-slate-500" title={entrada.sugestao.bloqueio}>
-        Lançar à mão: {entrada.sugestao.bloqueio.split(":")[0]}
-      </p>
-    );
-  return (
-    <div className="space-y-1">
-      <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold ${st.cor}`}>
-        {st.rotulo}
-        {entrada.nr_ad ? ` · AD ${entrada.nr_ad}` : ""}
-      </span>
-      {entrada.status === "erro" && entrada.mensagem && <p className="text-xs text-red-700">{entrada.mensagem}</p>}
-      {entrada.status === "descartada" && entrada.motivo_descarte && <p className="text-xs text-slate-500">{entrada.motivo_descarte}</p>}
-      {entrada.nome_fiscal && ["aprovada", "pronta", "gravando", "gravada"].includes(entrada.status) && (
-        <p className="text-xs text-slate-500">por {entrada.nome_fiscal}</p>
-      )}
-      {podeLancar && (
-        <div className="flex flex-wrap gap-x-3">
-          {podeConferirNfse(nota, entrada) && (
-            <button type="button" className={`${botao} text-indigo-700`} onClick={onConferir}>
-              {entrada.status === "erro" ? "Corrigir e lançar" : "Conferir e lançar"}
-            </button>
-          )}
-          {["aprovada", "pronta", "erro"].includes(entrada.status) && (
-            <button type="button" className={`${botao} text-slate-600`} onClick={onDevolver}>
-              Voltar para conferência
-            </button>
-          )}
-          {["pendente", "aprovada", "pronta", "erro"].includes(entrada.status) && (
-            <button type="button" className={`${botao} text-slate-600`} onClick={onDescartar}>
-              Descartar
-            </button>
-          )}
-          {entrada.status === "descartada" && vivaNoErp && (
-            <button type="button" className={`${botao} text-slate-600`} onClick={onReabrir}>
-              Voltar para a fila
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}

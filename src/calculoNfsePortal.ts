@@ -175,3 +175,64 @@ export function buscarOpcoes(opcoes: OpcaoBusca[], termo: string, limite = 50): 
   achadas.sort((a, b) => Number(!a.valor.startsWith(prefixo)) - Number(!b.valor.startsWith(prefixo)));
   return achadas.slice(0, limite);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Situacao unica da linha na lista (ERP + entrada pelo app) e as acoes possiveis
+
+export type AcaoNfse = "conferir" | "corrigir" | "devolver" | "descartar" | "reabrir";
+
+export interface SituacaoLinhaNfse {
+  rotulo: string;
+  cor: string;
+  detalhe?: string;
+  /** Acao principal (botao cheio) e secundarias (botao contornado), na ordem de exibicao. */
+  principal?: AcaoNfse;
+  secundarias: AcaoNfse[];
+}
+
+const COR = {
+  verde: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
+  ambar: "bg-amber-50 text-amber-800 ring-amber-600/20",
+  vermelho: "bg-red-50 text-red-700 ring-red-600/20",
+  azul: "bg-sky-50 text-sky-700 ring-sky-600/20",
+  indigo: "bg-indigo-50 text-indigo-700 ring-indigo-600/20",
+  cinza: "bg-slate-100 text-slate-600 ring-slate-500/20",
+};
+
+/** Uma situacao so por nota, juntando o ERP e a fila do app. Acoes so para quem pode lancar (fiscal/admin). */
+export function situacaoLinha(n: NfseRecebida, e: EntradaNfse | null, podeLancar: boolean): SituacaoLinhaNfse {
+  const s = (rotulo: string, cor: string, detalhe?: string, principal?: AcaoNfse, secundarias: AcaoNfse[] = []): SituacaoLinhaNfse =>
+    podeLancar ? { rotulo, cor, detalhe, principal, secundarias } : { rotulo, cor, detalhe, secundarias: [] };
+  if (n.cancelada) return s(n.substituida ? "Substituída" : "Cancelada", COR.cinza);
+  if (n.situacao_erp === "lancada")
+    return s("Lançada", COR.verde, [n.nr_ad ? `AD ${n.nr_ad}` : "", e?.status === "gravada" ? "pelo app" : ""].filter(Boolean).join(" · "));
+  if (n.situacao_erp === "sem_financeiro") return s("Entrada sem financeiro", COR.ambar, n.nr_ad ? `AD ${n.nr_ad}` : undefined);
+  if (n.situacao_erp === "sem_cadastro") return s("Prestador sem cadastro", COR.ambar, "Cadastrar no ERP para lançar");
+  if (!e) return s("Não lançada", COR.vermelho);
+  const bloqueio = e.sugestao?.bloqueio;
+  switch (e.status) {
+    case "gravada":
+      return s("Lançada", COR.verde, e.nr_ad ? `AD ${e.nr_ad} · pelo app` : "pelo app");
+    case "gravando":
+      return s("Lançando no ERP", COR.indigo, e.nome_fiscal ? `Aprovada por ${e.nome_fiscal}` : undefined);
+    case "aprovada":
+    case "pronta":
+      return s(e.status === "pronta" ? "Pronta para lançar" : "Robô conferindo", COR.indigo,
+        e.nome_fiscal ? `Aprovada por ${e.nome_fiscal}` : undefined, undefined, ["devolver", "descartar"]);
+    case "erro":
+      return s("Recusada pelo robô", COR.vermelho, e.mensagem || undefined, "corrigir", ["descartar"]);
+    case "descartada":
+      return s("Descartada", COR.cinza, e.motivo_descarte || undefined, undefined, ["reabrir"]);
+    default:
+      if (bloqueio) return s("Lançar à mão", COR.ambar, bloqueio.split(":")[0], undefined, ["descartar"]);
+      return s("A conferir", COR.azul, undefined, "conferir", ["descartar"]);
+  }
+}
+
+export const ROTULO_ACAO_NFSE: Record<AcaoNfse, string> = {
+  conferir: "Conferir e lançar",
+  corrigir: "Corrigir",
+  devolver: "Voltar para conferência",
+  descartar: "Descartar",
+  reabrir: "Voltar para a fila",
+};
