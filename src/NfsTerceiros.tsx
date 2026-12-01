@@ -6,6 +6,7 @@ import { AlertTriangle, ChevronDown, ChevronRight, Download, FileText, Loader2, 
 import { Modal } from "./Modal";
 import { BotaoExportar, SeloDiasParados, diasUteisDesde, numCsv, useFiltroSalvo } from "./modulos_lista";
 import { supabase } from "./supabase";
+import { NfsePortalNacional } from "./NfsePortalNacional";
 import { exportarCsv, formatarDataSegura, formatarMoeda, normalizarNomeArquivo } from "./utils";
 import type { Usuario } from "./types";
 import { formatarNumero, lerNumero } from "./numero";
@@ -1338,6 +1339,50 @@ const Info = ({ rotulo, valor }: { rotulo: string; valor: React.ReactNode }) => 
 // Tela geral "NFs de terceiros" (fiscal, financeiro, coordenacao; gestor ve as das suas obras)
 // ------------------------------------------------------------------------------------------------
 export function TelaNfsTerceiros({ usuario, idAberto, onAbrir }: { usuario: Usuario | null; idAberto: string | null; onAbrir: (id: string | null) => void }) {
+  // 01/12/2026: NFS-e recebidas no portal nacional (p29) - so para quem confere/lanca as notas (o banco filtra igual)
+  const vePortal = ["admin", "coordenador", "fiscal", "financeiro"].includes(usuario?.perfil || "");
+  const [aba, setAba] = useFiltroSalvo<"encaminhadas" | "portal">("nfs_terceiros.aba", "encaminhadas", (v) =>
+    ["encaminhadas", "portal"].includes(String(v)),
+  );
+  const seletor = vePortal ? (
+    <div className="flex rounded-lg border overflow-hidden text-sm w-fit">
+      {(["encaminhadas", "portal"] as const).map((a) => (
+        <button
+          key={a}
+          type="button"
+          onClick={() => setAba(a)}
+          className={`px-3 py-2 font-semibold ${aba === a ? "bg-[#2A6377] text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}
+        >
+          {a === "encaminhadas" ? "Encaminhadas pelos gestores" : "Recebidas no portal nacional"}
+        </button>
+      ))}
+    </div>
+  ) : null;
+  if (vePortal && aba === "portal") {
+    return (
+      <div className="animate-in fade-in dash-main-wrapper space-y-4">
+        <div>
+          <h2 className="text-2xl md:text-3xl font-bold text-slate-800">NFs de terceiros</h2>
+        </div>
+        {seletor}
+        <NfsePortalNacional />
+      </div>
+    );
+  }
+  return <TelaNfsEncaminhadas usuario={usuario} idAberto={idAberto} onAbrir={onAbrir} seletor={seletor} />;
+}
+
+function TelaNfsEncaminhadas({
+  usuario,
+  idAberto,
+  onAbrir,
+  seletor,
+}: {
+  usuario: Usuario | null;
+  idAberto: string | null;
+  onAbrir: (id: string | null) => void;
+  seletor: ReactNode;
+}) {
   const [nfs, setNfs] = useState<NfTerceiros[] | null>(null);
   const [filtro, setFiltro] = useFiltroSalvo<string>("nfs_terceiros.filtro", "pendentes", (v) =>
     ["pendentes", "a_pagar", "paga", "cancelada", "todas"].includes(String(v)),
@@ -1394,6 +1439,7 @@ export function TelaNfsTerceiros({ usuario, idAberto, onAbrir }: { usuario: Usua
         <h2 className="text-2xl md:text-3xl font-bold text-slate-800">NFs de terceiros</h2>
         <p className="text-sm text-slate-500">NFs de prestadores de serviço encaminhadas pelos gestores para lançamento e pagamento.</p>
       </div>
+      {seletor}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {indicadores.map(([rotulo, lista, cor]) => (
           <div key={rotulo} className="bg-white p-4 rounded-xl shadow-sm border">

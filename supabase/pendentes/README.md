@@ -83,3 +83,7 @@ Aplicar um por vez, com ensaio em transacao desfeita antes, e regenerar `supabas
   consulta (count(*) em forn_itens: 1,46 s -> 0,002 s). Quem le nao muda. **APLICADO em 01/12/2026** (migracao
   `p28_fornecedores_rls_rapido`) e conferido na tela com o Carlos logado.
   Teste: `robo-sync-erp/tests/test_avaliacao_fornecedores_banco.py` (so roda com o `.env` do servidor).
+- `p29_nfse_recebidas.sql` - NFS-e emitidas contra a Kalter, capturadas no Portal Nacional (ADN) pelo robo
+  (`src/sync_nfse_adn.py`): tabela `nfse_recebidas`, so leitura para admin, coordenador, fiscal e financeiro. App: tela
+  "NFs de terceiros" > "Recebidas no portal nacional". Aditivo. **APLICADO em 01/12/2026** (migracao `p29_nfse_recebidas`).
+  `supabase/schema` ainda NAO esta com o resultado: regenerar com `src/exportar_schema_app.py` numa maquina com o `.env`.
