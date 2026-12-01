@@ -10,7 +10,8 @@ import { mensagemErro } from "./erros";
 import { formatarDataSegura, formatarMoeda } from "./utils";
 import { CampoBusca } from "./CampoBusca";
 import {
-  formularioInicial, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse, type NfseRecebida, type OpcaoBusca,
+  aplicarSc, formularioInicial, motivoScIndisponivel, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
+  type NfseRecebida, type OpcaoBusca,
 } from "./calculoNfsePortal";
 
 const hojeLocal = () => {
@@ -73,6 +74,17 @@ export function ModalConferirNfse({
   const erros = validarFormularioNfse(f, nota, entrada, hoje);
   const s = entrada.sugestao || {};
   const pedidos = s.pedidos_abertos || [];
+  const scs = s.scs_abertas || [];
+  const escolherTipo = (tipo: 1 | 2) =>
+    setF((x) => {
+      if (tipo === x.tipo) return x;
+      if (tipo === 2) {
+        const base = formularioInicial(nota, { ...entrada, sugestao: { ...s, sc_sugerida: null }, dados: null }, hoje);
+        return { ...base, data_entrada: x.data_entrada, serie: x.serie, tipo: 2, nr_solico: null };
+      }
+      const sc = scs.find((c) => c.sc_nr_solico === (x.nr_solico ?? s.sc_sugerida)) || scs.find((c) => !motivoScIndisponivel(c, nota));
+      return sc ? aplicarSc({ ...x, tipo: 1 }, sc, nota) : { ...x, tipo: 1, nr_solico: null };
+    });
   const alterou = JSON.stringify(f) !== JSON.stringify(inicial);
   const set = <K extends keyof DadosEntradaNfse>(k: K, v: DadosEntradaNfse[K]) => setF((x) => ({ ...x, [k]: v }));
   const cc = /^\d+\./.test(f.projeto) ? f.projeto.split(".")[0] : "";
@@ -147,10 +159,89 @@ export function ModalConferirNfse({
           </div>
         )}
 
-        <p className="text-xs text-slate-500">
-          Lança como <b>AD de despesa</b> (sem pedido de compra), 1 parcela.{" "}
-          {s.fonte ? `Sugestão: ${s.fonte}.` : "Fornecedor sem entrada anterior: preencha tudo."}
-        </p>
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-slate-600">Como lançar</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Como lançar">
+            {([
+              [1, "Pelo pedido de compra", scs.length ? `${scs.length} SC(s) aberta(s) deste fornecedor` : "Fornecedor sem SC aberta", !scs.length],
+              [2, "Despesa sem pedido", "AD de despesa, com projeto, conta e descrição", false],
+            ] as [1 | 2, string, string, boolean][]).map(([tipo, titulo, texto, desabilitado]) => (
+              <button
+                key={tipo}
+                type="button"
+                role="radio"
+                aria-checked={f.tipo === tipo}
+                disabled={desabilitado}
+                onClick={() => escolherTipo(tipo)}
+                className={`rounded-lg border px-3 py-2 text-left transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                  f.tipo === tipo ? "border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500" : "border-slate-300 bg-white hover:bg-slate-50"
+                }`}
+              >
+                <span className="block font-semibold text-slate-800">{titulo}</span>
+                <span className="block text-xs text-slate-500">{texto}</span>
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-slate-500">
+            {f.tipo === 1
+              ? "Baixa a SC no pedido (o pedido sai do fluxo de caixa). Conta e projeto vêm da SC; 1 parcela."
+              : s.fonte
+                ? `1 parcela. Sugestão: ${s.fonte}.`
+                : "1 parcela. Fornecedor sem entrada anterior: preencha tudo."}
+          </p>
+        </div>
+
+        {f.tipo === 1 && (
+          <div className="rounded-lg border overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="w-8 px-3 py-2" />
+                  <th className="px-3 py-2">SC / pedido</th>
+                  <th className="px-3 py-2">Serviço</th>
+                  <th className="px-3 py-2 text-right">Valor</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {scs.map((sc) => {
+                  const motivo = motivoScIndisponivel(sc, nota);
+                  const marcada = f.nr_solico === sc.sc_nr_solico;
+                  return (
+                    <tr
+                      key={sc.sc_nr_solico}
+                      className={`align-middle ${motivo ? "text-slate-400" : "cursor-pointer hover:bg-slate-50"} ${marcada ? "bg-indigo-50" : ""}`}
+                      onClick={() => !motivo && setF((x) => aplicarSc(x, sc, nota))}
+                    >
+                      <td className="px-3 py-2">
+                        <input
+                          type="radio"
+                          name="sc"
+                          aria-label={`SC ${sc.sc_nr_solico}`}
+                          checked={marcada}
+                          disabled={Boolean(motivo)}
+                          onChange={() => setF((x) => aplicarSc(x, sc, nota))}
+                        />
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap tabular-nums">
+                        <p className="font-medium text-slate-800">SC {sc.sc_nr_solico}</p>
+                        <p className="text-xs text-slate-500">pedido {sc.pcd_nr_pedido}</p>
+                      </td>
+                      <td className="px-3 py-2">
+                        <p className={motivo ? "" : "text-slate-800"}>{sc.material}</p>
+                        <p className="text-xs text-slate-500">
+                          projeto {sc.projeto}
+                          {sc.cnd_descricao ? ` · ${sc.cnd_descricao}` : ""}
+                          {motivo ? ` · ${motivo}` : ""}
+                        </p>
+                      </td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums font-medium">{formatarMoeda(Number(sc.valor))}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="space-y-1">
@@ -184,11 +275,13 @@ export function ModalConferirNfse({
                 onEscolher={(v) => set("conta", v)} placeholder="Digite parte da descrição ou do número (ex.: MED)" />
             )}
           </div>
-          <label className="space-y-1 sm:col-span-2">
-            <span className="text-xs font-semibold text-slate-600">Descrição no ERP ({f.descricao.length}/96)</span>
-            <textarea className={campo} rows={2} maxLength={96} value={f.descricao}
-              onChange={(e) => set("descricao", e.target.value.toUpperCase())} />
-          </label>
+          {f.tipo === 2 && (
+            <label className="space-y-1 sm:col-span-2">
+              <span className="text-xs font-semibold text-slate-600">Descrição no ERP ({f.descricao.length}/96)</span>
+              <textarea className={campo} rows={2} maxLength={96} value={f.descricao}
+                onChange={(e) => set("descricao", e.target.value.toUpperCase())} />
+            </label>
+          )}
           <label className="space-y-1">
             <span className="text-xs font-semibold text-slate-600">Série</span>
             <input className={campo} value={f.serie} maxLength={3}
@@ -200,12 +293,12 @@ export function ModalConferirNfse({
           </div>
         </div>
 
-        {pedidos.length > 0 && (
+        {f.tipo === 2 && pedidos.length > 0 && (
           <label className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
             <input type="checkbox" checked={f.sem_pedido} onChange={(e) => set("sem_pedido", e.target.checked)} className="mt-0.5" />
             <span>
               O fornecedor tem pedido de compra aberto ({pedidos.join(", ")}). Confirmo que esta nota <b>não é</b> de nenhum
-              deles. Se for, lance à mão pela entrada com pedido, para o pedido baixar.
+              deles. Se for, escolha "Pelo pedido de compra" (ou lance à mão se for medição parcial), para o pedido baixar.
             </span>
           </label>
         )}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  buscarOpcoes, filtrarNfse, formularioInicial, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
-  type OpcaoBusca, situacaoLinha,
+  aplicarSc, buscarOpcoes, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
+  type OpcaoBusca, type ScAberta, situacaoLinha,
 } from "./calculoNfsePortal";
 
 const nota = (p: Partial<NfseRecebida>): NfseRecebida => ({
@@ -47,12 +47,12 @@ describe("entrada da NFS-e pelo app", () => {
 
   it("formulario inicial usa a sugestao, hoje e o prazo do fornecedor", () => {
     expect(formularioInicial(n, entrada({}), hoje)).toEqual({
-      data_entrada: "2026-12-01", vencimento: "2026-12-11", projeto: "9.100", conta: "3051002018",
+      tipo: 2, nr_solico: null, data_entrada: "2026-12-01", vencimento: "2026-12-11", projeto: "9.100", conta: "3051002018",
       descricao: "MANUTENÇÃO DE REDE", serie: "700", sem_pedido: false,
     });
   });
   it("depois de recusa, volta com o que o fiscal aprovou", () => {
-    const dados = { data_entrada: "2026-11-28", vencimento: "2026-12-05", projeto: "1.100", conta: "3051002040", descricao: "X", serie: "NFS", sem_pedido: true };
+    const dados = { tipo: 2 as const, nr_solico: null, data_entrada: "2026-11-28", vencimento: "2026-12-05", projeto: "1.100", conta: "3051002040", descricao: "X", serie: "NFS", sem_pedido: true };
     expect(formularioInicial(n, entrada({ status: "erro", dados }), hoje)).toMatchObject({
       data_entrada: "2026-11-28", vencimento: "2026-12-05", projeto: "1.100", sem_pedido: true,
     });
@@ -141,5 +141,42 @@ describe("situacao unica da linha", () => {
   it("quem nao lanca ve a situacao sem acoes", () => {
     const x = situacaoLinha(n, e({}), false);
     expect([x.rotulo, x.principal, x.secundarias]).toEqual(["A conferir", undefined, []]);
+  });
+});
+
+describe("entrada pelo pedido de compra", () => {
+  const n = nota({ emitido_em: "2026-11-25", valor: 150 });
+  const sc = (p: Partial<ScAberta>): ScAberta => ({
+    sc_nr_solico: 25494, pcd_nr_pedido: 6481, sc_cod_mater: 10355, material: "Serviços de galvanização", projeto: "2182.940",
+    conta: 3050101036, qtd: 1, valor: 150, cnd_descricao: "28 DIAS", prazo_dias: 28, cnd_parcelas: 1, ...p,
+  });
+  const entrada = (s: Partial<EntradaNfse["sugestao"]>, dados: EntradaNfse["dados"] = null): EntradaNfse => ({
+    chave: n.chave, status: "pendente", sugestao: { serie: "NFS", pedidos_abertos: [6481], ...s }, dados, nome_fiscal: null,
+    aprovado_em: null, plano: null, nr_ad: null, gravado_em: null, mensagem: null, motivo_descarte: null,
+  });
+
+  it("SC sugerida vem escolhida, com projeto, conta e vencimento pela condicao do pedido", () => {
+    const f = formularioInicial(n, entrada({ scs_abertas: [sc({})], sc_sugerida: 25494 }), "2026-12-01");
+    expect(f).toMatchObject({ tipo: 1, nr_solico: 25494, projeto: "2182.940", conta: "3050101036", vencimento: "2026-12-23" });
+    expect(validarFormularioNfse(f, n, entrada({ scs_abertas: [sc({})] }), "2026-12-01")).toEqual([]);
+  });
+  it("vencimento nunca antes da entrada", () => {
+    const f = aplicarSc(formularioInicial(n, entrada({}), "2026-12-01"), sc({ prazo_dias: 0 }), n);
+    expect(f.vencimento).toBe("2026-12-01");
+  });
+  it("sem SC sugerida: despesa, que exige confirmar o pedido aberto", () => {
+    const e = entrada({ scs_abertas: [sc({ valor: 99 })] });
+    const f = formularioInicial(n, e, "2026-12-01");
+    expect(f.tipo).toBe(2);
+    expect(validarFormularioNfse({ ...f, projeto: "2.200", conta: "3051001009", descricao: "X" }, n, e, "2026-12-01")[0]).toMatch(/pedido de compra aberto/);
+  });
+  it("SC com valor, quantidade ou parcelas fora da regra nao pode", () => {
+    expect(motivoScIndisponivel(sc({}), n)).toBeNull();
+    expect(motivoScIndisponivel(sc({ valor: 149 }), n)).toMatch(/medição parcial/);
+    expect(motivoScIndisponivel(sc({ qtd: 2 }), n)).toMatch(/quantidade/);
+    expect(motivoScIndisponivel(sc({ cnd_parcelas: 3 }), n)).toMatch(/parcela/);
+    const e = entrada({ scs_abertas: [sc({ valor: 149 })] });
+    const f = aplicarSc(formularioInicial(n, e, "2026-12-01"), sc({ valor: 149 }), n);
+    expect(validarFormularioNfse(f, n, e, "2026-12-01")[0]).toMatch(/não pode ser usada/);
   });
 });

@@ -62,9 +62,30 @@ export interface SugestaoEntradaNfse {
   descricao?: string | null;
   prazo_dias?: number | null;
   pedidos_abertos?: number[];
+  /** SCs abertas (nada recebido) dos pedidos abertos do fornecedor - entrada pelo pedido (tipo 1) */
+  scs_abertas?: ScAberta[];
+  /** A unica SC com o mesmo valor da nota, ja escolhida */
+  sc_sugerida?: number | null;
+}
+
+export interface ScAberta {
+  sc_nr_solico: number;
+  pcd_nr_pedido: number;
+  sc_cod_mater: number;
+  material: string | null;
+  projeto: string;
+  conta: number;
+  qtd: number;
+  valor: number;
+  cnd_descricao?: string | null;
+  prazo_dias?: number | null;
+  cnd_parcelas?: number | null;
 }
 
 export interface DadosEntradaNfse {
+  /** 1 = pelo pedido de compra (SC), 2 = AD de despesa sem pedido */
+  tipo: 1 | 2;
+  nr_solico: number | null;
   data_entrada: string;
   vencimento: string;
   projeto: string;
@@ -112,7 +133,20 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
   const d = entrada?.dados || {};
   const dataEntrada = d.data_entrada || hoje;
   const prazo = s.prazo_dias ?? 7;
+  const nrSc = d.nr_solico ?? s.sc_sugerida ?? null;
+  const tipo: 1 | 2 = d.tipo ? (Number(d.tipo) === 1 ? 1 : 2) : nrSc ? 1 : 2;
+  if (tipo === 1 && nrSc && !d.tipo) {
+    const sc = (s.scs_abertas || []).find((x) => x.sc_nr_solico === nrSc);
+    if (sc)
+      return aplicarSc(
+        { tipo: 1, nr_solico: nrSc, data_entrada: dataEntrada, vencimento: dataEntrada, projeto: "", conta: "", descricao: "",
+          serie: (s.serie || "NFS").toUpperCase().slice(0, 3), sem_pedido: false },
+        sc, nota,
+      );
+  }
   return {
+    tipo,
+    nr_solico: tipo === 1 ? nrSc : null,
     data_entrada: dataEntrada,
     vencimento: d.vencimento || somarDias(dataEntrada, Math.max(0, prazo)),
     projeto: d.projeto || s.projeto || "",
@@ -123,7 +157,30 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
   };
 }
 
-/** Mesmas regras da nfse_aprovar (p30), para avisar antes de enviar. Lista vazia = pode aprovar. */
+/** SC escolhida: projeto e conta da SC; vencimento = emissao + prazo da condicao do pedido (nunca antes da entrada). */
+export function aplicarSc(f: DadosEntradaNfse, sc: ScAberta, nota: NfseRecebida): DadosEntradaNfse {
+  const venc = somarDias(nota.emitido_em, Math.max(0, Number(sc.prazo_dias ?? 0)));
+  return {
+    ...f,
+    tipo: 1,
+    nr_solico: sc.sc_nr_solico,
+    projeto: sc.projeto,
+    conta: String(sc.conta),
+    descricao: (sc.material || "").toUpperCase(),
+    vencimento: venc < f.data_entrada ? f.data_entrada : venc,
+    sem_pedido: false,
+  };
+}
+
+/** A SC pode ser escolhida? (mesmo valor da nota, quantidade 1, 1 parcela) - motivo quando nao pode. */
+export function motivoScIndisponivel(sc: ScAberta, nota: NfseRecebida): string | null {
+  if (Math.abs(Number(sc.valor) - Number(nota.valor)) >= 0.01) return "valor diferente da nota (medição parcial: lançar à mão)";
+  if (Number(sc.qtd) !== 1) return "quantidade diferente de 1";
+  if (Number(sc.cnd_parcelas || 1) > 1) return "pedido em mais de uma parcela";
+  return null;
+}
+
+/** Mesmas regras da nfse_aprovar (p30/p32), para avisar antes de enviar. Lista vazia = pode aprovar. */
 export function validarFormularioNfse(f: DadosEntradaNfse, nota: NfseRecebida, entrada: EntradaNfse | null, hoje: string): string[] {
   const erros: string[] = [];
   const dataOk = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -135,12 +192,21 @@ export function validarFormularioNfse(f: DadosEntradaNfse, nota: NfseRecebida, e
     erros.push("O vencimento não pode ser antes da data de entrada.");
   if (!/^\d+\.\d+$/.test(f.projeto.trim())) erros.push("Projeto no formato CC.família (ex.: 1.100).");
   if (!/^\d{6,12}$/.test(f.conta.trim())) erros.push("Conta contábil só com números (ex.: 3051002018).");
+  if (!f.serie.trim() || f.serie.trim().length > 3) erros.push("Série com 1 a 3 caracteres.");
+  if (f.tipo === 1) {
+    const sc = (entrada?.sugestao?.scs_abertas || []).find((x) => x.sc_nr_solico === f.nr_solico);
+    if (!sc) erros.push("Escolha a SC do pedido.");
+    else {
+      const motivo = motivoScIndisponivel(sc, nota);
+      if (motivo) erros.push(`A SC ${sc.sc_nr_solico} não pode ser usada: ${motivo}.`);
+    }
+    return erros;
+  }
   const desc = f.descricao.trim().replace(/\s+/g, " ");
   if (!desc) erros.push("Informe a descrição.");
   if (desc.length > 96) erros.push("Descrição até 96 caracteres (2 linhas de 48 no ERP).");
-  if (!f.serie.trim() || f.serie.trim().length > 3) erros.push("Série com 1 a 3 caracteres.");
   if ((entrada?.sugestao?.pedidos_abertos || []).length > 0 && !f.sem_pedido)
-    erros.push("O fornecedor tem pedido de compra aberto: confirme que a nota não é de nenhum deles.");
+    erros.push("O fornecedor tem pedido de compra aberto: lance pelo pedido ou confirme que a nota não é de nenhum deles.");
   return erros;
 }
 
