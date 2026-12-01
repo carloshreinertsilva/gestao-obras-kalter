@@ -1,15 +1,16 @@
 // "Conferir e lançar" uma NFS-e do portal nacional no ERP (p30 nfse_entradas; robo lancar_nfse_erp.py, 01/12/2026).
 // O fiscal confere a sugestao (ultima entrada do fornecedor), informa data de entrada, vencimento, projeto, conta e
 // descricao e aprova; o robo revalida no ERP e lanca a AD de despesa. Fase 1: sem retencao, 1 parcela, 1 projeto.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Modal } from "./Modal";
 import { supabase } from "./supabase";
 import { useAviso } from "./aviso";
 import { mensagemErro } from "./erros";
 import { formatarDataSegura, formatarMoeda } from "./utils";
+import { CampoBusca } from "./CampoBusca";
 import {
-  formularioInicial, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse, type NfseRecebida,
+  formularioInicial, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse, type NfseRecebida, type OpcaoBusca,
 } from "./calculoNfsePortal";
 
 const hojeLocal = () => {
@@ -18,6 +19,39 @@ const hojeLocal = () => {
 };
 
 const campo = "border rounded-lg px-2 py-1.5 w-full bg-white";
+
+// Plano de contas analitico e projetos abertos do ERP (p31, espelhados pelo robo). Carrega uma vez por sessao.
+let cacheListas: Promise<{ contas: OpcaoBusca[]; projetos: OpcaoBusca[] }> | null = null;
+
+async function lerTudo<T>(tabela: string, colunas: string, ordem: string): Promise<T[]> {
+  const todas: T[] = [];
+  for (let inicio = 0; ; inicio += 1000) {
+    const { data, error } = await supabase.from(tabela as never).select(colunas).order(ordem).range(inicio, inicio + 999);
+    if (error) throw error;
+    todas.push(...((data || []) as unknown as T[]));
+    if (!data || data.length < 1000) return todas;
+  }
+}
+
+function carregarListas() {
+  if (!cacheListas) {
+    cacheListas = Promise.all([
+      lerTudo<{ conta: number; reduzida: number | null; descricao: string }>("erp_contas_contabeis", "conta, reduzida, descricao", "conta"),
+      lerTudo<{ codigo: string; descricao: string; cc: number; nome_cc: string | null }>("erp_projetos", "codigo, descricao, cc, nome_cc", "codigo"),
+    ]).then(([contas, projetos]) => ({
+      contas: contas.map((c) => ({
+        valor: String(c.conta),
+        rotulo: c.descricao,
+        detalhe: c.reduzida ? `reduzida ${c.reduzida}` : undefined,
+      })),
+      projetos: projetos.map((p) => ({ valor: p.codigo, rotulo: p.descricao, detalhe: `CC ${p.cc}${p.nome_cc ? ` · ${p.nome_cc}` : ""}` })),
+    }));
+    cacheListas.catch(() => {
+      cacheListas = null;
+    });
+  }
+  return cacheListas;
+}
 
 export function ModalConferirNfse({
   nota,
@@ -42,6 +76,17 @@ export function ModalConferirNfse({
   const alterou = JSON.stringify(f) !== JSON.stringify(inicial);
   const set = <K extends keyof DadosEntradaNfse>(k: K, v: DadosEntradaNfse[K]) => setF((x) => ({ ...x, [k]: v }));
   const cc = /^\d+\./.test(f.projeto) ? f.projeto.split(".")[0] : "";
+  const [listas, setListas] = useState<{ contas: OpcaoBusca[]; projetos: OpcaoBusca[] } | null>(null);
+  const [semListas, setSemListas] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    carregarListas()
+      .then((l) => vivo && (l.contas.length && l.projetos.length ? setListas(l) : setSemListas(true)))
+      .catch(() => vivo && setSemListas(true));
+    return () => {
+      vivo = false;
+    };
+  }, []);
 
   async function aprovar() {
     setTentou(true);
@@ -118,17 +163,27 @@ export function ModalConferirNfse({
             <input type="date" className={campo} value={f.vencimento} min={f.data_entrada}
               onChange={(e) => set("vencimento", e.target.value)} />
           </label>
-          <label className="space-y-1">
+          <div className="space-y-1 sm:col-span-2">
             <span className="text-xs font-semibold text-slate-600">Projeto (CC.família)</span>
-            <input className={campo} value={f.projeto} placeholder="ex.: 1.100" inputMode="decimal"
-              onChange={(e) => set("projeto", e.target.value.trim())} />
+            {semListas ? (
+              <input className={campo} value={f.projeto} placeholder="ex.: 1.100" inputMode="decimal" aria-label="Projeto"
+                onChange={(e) => set("projeto", e.target.value.trim())} />
+            ) : (
+              <CampoBusca rotuloAria="Projeto" opcoes={listas?.projetos || []} carregando={!listas} valor={f.projeto}
+                onEscolher={(v) => set("projeto", v)} placeholder="Digite o código, a família ou o nome da obra (ex.: 2098 montagem)" />
+            )}
             <span className="text-xs text-slate-500">{cc ? `Centro de custo ${cc}` : "O centro de custo é o número antes do ponto."}</span>
-          </label>
-          <label className="space-y-1">
+          </div>
+          <div className="space-y-1 sm:col-span-2">
             <span className="text-xs font-semibold text-slate-600">Conta contábil</span>
-            <input className={campo} value={f.conta} placeholder="ex.: 3051002018" inputMode="numeric"
-              onChange={(e) => set("conta", e.target.value.replace(/\D/g, ""))} />
-          </label>
+            {semListas ? (
+              <input className={campo} value={f.conta} placeholder="ex.: 3051002018" inputMode="numeric" aria-label="Conta contábil"
+                onChange={(e) => set("conta", e.target.value.replace(/\D/g, ""))} />
+            ) : (
+              <CampoBusca rotuloAria="Conta contábil" opcoes={listas?.contas || []} carregando={!listas} valor={f.conta}
+                onEscolher={(v) => set("conta", v)} placeholder="Digite parte da descrição ou do número (ex.: MED)" />
+            )}
+          </div>
           <label className="space-y-1 sm:col-span-2">
             <span className="text-xs font-semibold text-slate-600">Descrição no ERP ({f.descricao.length}/96)</span>
             <textarea className={campo} rows={2} maxLength={96} value={f.descricao}

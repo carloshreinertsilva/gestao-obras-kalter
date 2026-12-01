@@ -150,3 +150,28 @@ export function podeConferirNfse(nota: NfseRecebida, entrada: EntradaNfse | null
   if (!entrada || entrada.sugestao?.bloqueio) return false;
   return entrada.status === "pendente" || entrada.status === "erro";
 }
+
+// ---------------------------------------------------------------------------------------------
+// Busca de conta contabil e projeto na tela de conferencia (p31 erp_contas_contabeis / erp_projetos)
+
+export interface OpcaoBusca {
+  valor: string;
+  rotulo: string;
+  detalhe?: string;
+}
+
+export const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/** Filtra opcoes: cada palavra digitada tem de aparecer no codigo, rotulo ou detalhe (sem acento, sem caixa).
+ * Codigo que comeca com o termo vem primeiro. */
+export function buscarOpcoes(opcoes: OpcaoBusca[], termo: string, limite = 50): OpcaoBusca[] {
+  const palavras = semAcento(termo).split(/\s+/).filter(Boolean);
+  if (!palavras.length) return opcoes.slice(0, limite);
+  const achadas = opcoes.filter((o) => {
+    const texto = semAcento(`${o.valor} ${o.rotulo} ${o.detalhe || ""}`);
+    return palavras.every((p) => texto.includes(p));
+  });
+  const prefixo = palavras[0];
+  achadas.sort((a, b) => Number(!a.valor.startsWith(prefixo)) - Number(!b.valor.startsWith(prefixo)));
+  return achadas.slice(0, limite);
+}

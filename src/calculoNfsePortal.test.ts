@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  filtrarNfse, formularioInicial, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
+  buscarOpcoes, filtrarNfse, formularioInicial, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
+  type OpcaoBusca,
 } from "./calculoNfsePortal";
 
 const nota = (p: Partial<NfseRecebida>): NfseRecebida => ({
@@ -85,5 +86,31 @@ describe("entrada da NFS-e pelo app", () => {
     expect(podeConferirNfse(n, null)).toBe(false);
     expect(podeConferirNfse({ ...n, situacao_erp: "lancada" }, entrada({}))).toBe(false);
     expect(podeConferirNfse({ ...n, cancelada: true }, entrada({}))).toBe(false);
+  });
+});
+
+describe("busca de conta e projeto", () => {
+  const contas: OpcaoBusca[] = [
+    { valor: "3051001009", rotulo: "PLANO DE ASSISTENCIA MEDICA", detalhe: "reduzida 693" },
+    { valor: "3051202031", rotulo: "SERVIÇOS C/ SEGURANÇA E MEDICINA DO TRABALHO", detalhe: "reduzida 818" },
+    { valor: "3051002045", rotulo: "SERVIÇOS LOGÍSTICOS", detalhe: "reduzida 804" },
+  ];
+  const valores = (l: OpcaoBusca[]) => l.map((o) => o.valor);
+  it("acha pelo texto, sem acento e sem caixa", () => {
+    expect(valores(buscarOpcoes(contas, "med"))).toEqual(["3051001009", "3051202031"]);
+    expect(valores(buscarOpcoes(contas, "logistico"))).toEqual(["3051002045"]);
+    expect(valores(buscarOpcoes(contas, "servicos seguranca"))).toEqual(["3051202031"]);
+  });
+  it("acha pelo codigo e pela reduzida; codigo com o prefixo vem primeiro", () => {
+    expect(valores(buscarOpcoes(contas, "804"))).toEqual(["3051002045"]);
+    const projetos: OpcaoBusca[] = [
+      { valor: "1497.470", rotulo: "MAO DE OBRA MONTAGEM", detalhe: "CC 1497 · TESTE 2098" },
+      { valor: "2098.470", rotulo: "MAO DE OBRA MONTAGEM", detalhe: "CC 2098 · BRF_ULA" },
+    ];
+    expect(valores(buscarOpcoes(projetos, "2098"))).toEqual(["2098.470", "1497.470"]);
+    expect(valores(buscarOpcoes(projetos, "brf montagem"))).toEqual(["2098.470"]);
+  });
+  it("sem termo devolve as primeiras; respeita o limite", () => {
+    expect(buscarOpcoes(contas, "  ", 2)).toHaveLength(2);
   });
 });
