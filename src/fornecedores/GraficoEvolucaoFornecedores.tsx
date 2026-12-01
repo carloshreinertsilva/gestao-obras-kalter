@@ -21,8 +21,10 @@ export default function GraficoEvolucaoFornecedores({
         <YAxis domain={[minimo, 100]} axisLine={false} tickLine={false} tick={{ fontSize: 11 }} width={36} />
         <Tooltip formatter={(v: unknown, nome: unknown) => [nome === "% no prazo" ? `${pct(v)}%` : pct(v), String(nome)]} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
-        <Line type="monotone" dataKey="notaMedia" name="Nota média" stroke={COR_NOTA} strokeWidth={2.5} dot={{ r: 3 }} />
-        <Line type="monotone" dataKey="pctNoPrazo" name="% no prazo" stroke={COR_PRAZO} strokeWidth={2.5} dot={{ r: 3 }} />
+        {/* sem animacao: no navegador do app a animacao de entrada as vezes nao termina e a linha fica invisivel
+            (stroke-dasharray parado em 0), sobrando so os pontos - visto em 01/12/2026 */}
+        <Line type="monotone" dataKey="notaMedia" name="Nota média" stroke={COR_NOTA} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />
+        <Line type="monotone" dataKey="pctNoPrazo" name="% no prazo" stroke={COR_PRAZO} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />
       </LineChart>
     </ResponsiveContainer>
   );

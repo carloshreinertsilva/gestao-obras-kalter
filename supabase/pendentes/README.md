@@ -78,4 +78,8 @@ Aplicar um por vez, com ensaio em transacao desfeita antes, e regenerar `supabas
   30/11/2026** (migracao `p27_avaliacao_fornecedores`, com OK do Carlos); conferido depois, em transacao desfeita, como um
   usuario de cada perfil: admin/logistica/coordenador leem, engenheiro/assistente/fiscal nao, ninguem grava, anon sem
   acesso. `supabase/schema` ainda NAO esta com o resultado (regenerar com `src/exportar_schema_app.py`).
+- `p28_fornecedores_rls_rapido.sql` - corrige a p27: a tela Fornecedores dava erro 500 (statement timeout) porque a politica
+  de leitura chamava `eh_logistica()`/`eh_admin_ou_coordenador()` uma vez por linha; com `(select ...)` e uma vez por
+  consulta (count(*) em forn_itens: 1,46 s -> 0,002 s). Quem le nao muda. **APLICADO em 01/12/2026** (migracao
+  `p28_fornecedores_rls_rapido`) e conferido na tela com o Carlos logado.
   Teste: `robo-sync-erp/tests/test_avaliacao_fornecedores_banco.py` (so roda com o `.env` do servidor).
