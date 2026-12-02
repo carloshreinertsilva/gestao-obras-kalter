@@ -241,7 +241,8 @@ function ListaForaDoSaldo({ itens }: { itens: ItemForaDoSaldo[] }) {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Modal do gestor: escolhe itens do pedido com saldo (por % ou R$) e envia para a logistica
+// Modal do gestor: escolhe itens do pedido com saldo (por % ou R$) e envia para a logistica (produto) ou direto ao fiscal
+// (servico, desde 02/12/2026 - p36)
 // ------------------------------------------------------------------------------------------------
 function ModalSolicitarFaturamento({
   idObra,
@@ -392,7 +393,7 @@ function ModalSolicitarFaturamento({
             pedido mudou no ERP):
             <ListaForaDoSaldo itens={foraDoSaldo} />
             <span className="block mt-2">
-              {enviar ? "A logística vai receber a solicitação sem eles (ou com a quantidade reduzida)." : "O rascunho fica sem eles (ou com a quantidade reduzida)."}
+              {enviar ? `${tipo === "servico" ? "O fiscal" : "A logística"} vai receber a solicitação sem eles (ou com a quantidade reduzida).` : "O rascunho fica sem eles (ou com a quantidade reduzida)."}
             </span>
           </>
         ),
@@ -428,7 +429,7 @@ function ModalSolicitarFaturamento({
       });
       if (error) throw error;
       const sf = existente ? `SF ${existente.solicitacao.numero}` : `Solicitação de faturamento de ${tipoTexto(tipo).toLowerCase()} (${formatarMoeda(total)})`;
-      aviso.sucesso(enviar ? `${sf} enviada à logística para conferência.` : `${sf} salva como rascunho (ainda não foi enviada).`);
+      aviso.sucesso(enviar ? (tipo === "servico" ? `${sf} enviada ao fiscal para emitir a NF.` : `${sf} enviada à logística para conferência.`) : `${sf} salva como rascunho (ainda não foi enviada).`);
       onSalvo(data as string);
     } catch (e) {
       if (enviados.length) await supabase.storage.from("previsao-anexos").remove(enviados);
@@ -471,7 +472,7 @@ function ModalSolicitarFaturamento({
             className="px-4 py-2 rounded-lg bg-[#2A6377] text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60"
           >
             {enviando ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />}{" "}
-            {enviando && progresso ? progresso : "Enviar para a logística"}
+            {enviando && progresso ? progresso : tipo === "servico" ? "Enviar para o fiscal" : "Enviar para a logística"}
           </button>
         </>
       }
@@ -1245,6 +1246,8 @@ export function DetalheSolicitacaoFaturamento({
   const aprovou = sol.aprovado_em !== null;
   const ehAprovador = Boolean(usuario?.aprova_faturamento);
   const ehFiscal = usuario?.perfil === "fiscal";
+  // servico nao passa pela logistica (p36): o fiscal devolve direto ao solicitante
+  const destinoDevolucao = sol.tipo === "servico" ? "ao solicitante" : "à logística";
   const souSolicitante = sol.id_solicitante === usuario?.id;
   const podeEditar = (souSolicitante || podeSolicitar) && ["rascunho", "devolvida"].includes(sol.status);
   const podeCancelar = (souSolicitante || podeSolicitar) && ["rascunho", "devolvida", "aguardando_logistica", "aguardando_fiscal"].includes(sol.status);
@@ -1344,13 +1347,13 @@ export function DetalheSolicitacaoFaturamento({
               <button
                 disabled={ocupado}
                 onClick={() =>
-                  comMotivo("faturamento_devolver", "Motivo da devolução à logística", `SF ${sol.numero} devolvida à logística.`, {
-                    rotuloConfirmar: "Devolver à logística",
+                  comMotivo("faturamento_devolver", `Motivo da devolução ${destinoDevolucao}`, `SF ${sol.numero} devolvida ${destinoDevolucao}.`, {
+                    rotuloConfirmar: `Devolver ${destinoDevolucao}`,
                   })
                 }
                 className="px-3 py-2 rounded-lg border text-slate-700 flex items-center justify-center gap-1.5 text-sm"
               >
-                <RotateCcw size={15} /> Devolver à logística
+                <RotateCcw size={15} /> Devolver {destinoDevolucao}
               </button>
             )}
           </div>
