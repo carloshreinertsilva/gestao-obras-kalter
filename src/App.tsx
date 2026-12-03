@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
+import { CampoMoeda } from "./CampoMoeda";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import TelaDashboard from "./telas/TelaDashboard";
@@ -3123,16 +3124,13 @@ export default function App() {
                 <label className="block text-sm font-bold mb-1 text-slate-700">
                   Valor recebido<span className="text-red-500 ml-0.5" aria-hidden="true">*</span>
                 </label>
-                <input
+                <CampoMoeda
                   {...attrsModal("liq-valor", !(Number(liquidacaoParcela.valor_recebido) > 0))}
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={liquidacaoParcela.valor_recebido}
-                  onChange={(e) =>
+                  valor={liquidacaoParcela.valor_recebido === "" ? "" : Number(liquidacaoParcela.valor_recebido)}
+                  onChange={(_, n) =>
                     setLiquidacaoParcela({
                       ...liquidacaoParcela,
-                      valor_recebido: e.target.value,
+                      valor_recebido: Number.isNaN(n) ? "" : String(n),
                     })
                   }
                   className={`w-full border rounded-lg p-3 outline-none focus:border-[#2A6377]${bordaModal("liq-valor", !(Number(liquidacaoParcela.valor_recebido) > 0))}`}

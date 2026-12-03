@@ -58,3 +58,17 @@ export function normalizarTexto(texto: string, casas = 2, opcoes: OpcoesLeitura 
   if (opcoes.medida) return n.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: max, useGrouping: false });
   return formatarNumero(n, casas, max);
 }
+
+/**
+ * Digitacao de dinheiro da direita para a esquerda (maquininha de cartao): so os digitos contam, os 2 ultimos sao
+ * centavos. "1" -> "0,01"; "0,012" -> "0,12"; "36300000" -> "363.000,00". Apagar ate zerar deixa o campo vazio;
+ * digitar 0 no campo vazio vale "0,00". Limite de 13 digitos (coluna numeric(15,2)).
+ */
+export function mascaraMoeda(texto: string, opcoes: { apagando?: boolean; negativo?: boolean } = {}): string {
+  const sinal = opcoes.negativo && texto.includes("-") ? "-" : "";
+  const digitos = texto.replace(/\D/g, "");
+  if (!digitos) return opcoes.apagando ? "" : sinal;
+  const significativos = digitos.replace(/^0+/, "").slice(0, 13);
+  if (!significativos) return opcoes.apagando ? "" : "0,00";
+  return sinal + formatarNumero(Number(significativos) / 100, 2);
+}

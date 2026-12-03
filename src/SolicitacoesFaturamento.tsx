@@ -4,6 +4,7 @@ import { ErroCarga, useDialogos } from "./Dialogos";
 import { useEffect, useMemo, useState } from "react";
 import { formatarNumero, lerNumero } from "./numero";
 import { CampoNumero } from "./CampoNumero";
+import { CampoMoeda } from "./CampoMoeda";
 import {
   aplicarSugestao,
   calcularSugestao,
@@ -607,10 +608,9 @@ function ModalSolicitarFaturamento({
                               </td>
                               <td className="px-3 py-2">
                                 <div className="flex gap-1">
-                                  <CampoNumero
+                                  <CampoMoeda
                                     valor={ent.valor ?? (q > 0 ? valorDe(i).toFixed(2).replace(".", ",") : "")}
                                     onChange={(t) => porValor(i, t)}
-                                    casasMax={2}
                                     className="border rounded px-2 py-1 w-full min-w-36 text-right"
                                   />
                                   <button
@@ -1296,7 +1296,7 @@ function ModalConferencia({
                     </div>
                     <div>
                       <label className="block text-xs font-semibold mb-1">Valor do frete (R$) *</label>
-                      <CampoNumero valor={valorFrete} onChange={setValorFrete} casas={2} className="border rounded-lg px-2 py-2 w-full text-right text-sm" />
+                      <CampoMoeda valor={valorFrete} onChange={setValorFrete} className="border rounded-lg px-2 py-2 w-full text-right text-sm" />
                     </div>
                   </div>
                 )}

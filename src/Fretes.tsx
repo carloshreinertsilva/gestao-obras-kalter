@@ -10,6 +10,7 @@ import { BotaoExportar, numCsv, useFiltroSalvo } from "./modulos_lista";
 import type { Usuario } from "./types";
 import { lerNumero } from "./numero";
 import { CampoNumero } from "./CampoNumero";
+import { CampoMoeda } from "./CampoMoeda";
 import { mensagemErro } from "./erros";
 import { FretesEmTransito } from "./FretesEmTransito";
 import { dadosDaCopia, fretesParaCopiar, lerCargaColada, LIMITE_LINHAS, pareceTabela, ROTULO_CAMPO, type ItemLido } from "./calculoCargaFrete";
@@ -1182,20 +1183,19 @@ function ModalFrete({
             </div>
             <div>
               <Rotulo texto="R$/km" />
-              <CampoNumero
+              <CampoMoeda
                 valor={valorKm}
                 onChange={(t) => {
                   setValorKm(t);
                   const v = num(t) * (kmNum || 0);
                   if (v > 0) setValor(txtNum(v));
                 }}
-                casasMax={2}
                 className="border rounded-lg px-2 py-2 w-full text-sm bg-white"
               />
             </div>
             <div>
               <Rotulo texto={ehLogistica ? "Valor cotado (R$) *" : "Valor cotado (R$)"} />
-              <CampoNumero valor={valor} onChange={setValor} casasMax={2} placeholder="0,00" className="border rounded-lg px-2 py-2 w-full text-sm bg-white font-semibold" />
+              <CampoMoeda valor={valor} onChange={setValor} placeholder="0,00" className="border rounded-lg px-2 py-2 w-full text-sm bg-white font-semibold" />
             </div>
           </div>
 
@@ -2024,10 +2024,9 @@ function CampoTarifa({
 }) {
   const [texto, setTexto] = useState(txtNum(inicial));
   return (
-    <CampoNumero
+    <CampoMoeda
       valor={texto}
       onChange={setTexto}
-      casasMax={2} // coluna numeric(.., 2): mostra o que o banco guarda
       aria-label={rotulo}
       className={className}
       onConfirmar={(v) => {
@@ -2111,8 +2110,8 @@ function TarifasTransportadora({
               </option>
             ))}
           </select>
-          <CampoNumero valor={rsKm} onChange={setRsKm} casasMax={2} placeholder="R$/km" aria-label="R$ por km" className="border rounded-lg px-2 py-1.5 text-sm w-20" />
-          <CampoNumero valor={minimo} onChange={setMinimo} casasMax={2} placeholder="Mínimo R$" aria-label="Valor mínimo" className="border rounded-lg px-2 py-1.5 text-sm w-28" />
+          <CampoMoeda valor={rsKm} onChange={setRsKm} placeholder="R$/km" aria-label="R$ por km" className="border rounded-lg px-2 py-1.5 text-sm w-20" />
+          <CampoMoeda valor={minimo} onChange={setMinimo} placeholder="Mínimo R$" aria-label="Valor mínimo" className="border rounded-lg px-2 py-1.5 text-sm w-28" />
           <button
             type="button"
             disabled={!veiculo || num(rsKm) <= 0 || invalido(minimo)}

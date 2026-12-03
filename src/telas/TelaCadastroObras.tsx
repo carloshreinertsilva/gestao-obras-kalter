@@ -1,3 +1,4 @@
+import { CampoMoeda } from "../CampoMoeda";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import { fasesProjeto } from "../constants";
@@ -114,55 +115,34 @@ function Secao({ titulo, descricao, children, destaque }: { titulo: string; desc
   );
 }
 
-// valor em reais: guarda "1234.5" (ponto decimal, como o banco); mostra "1.234,50" fora do foco.
-// Aceita digitar 1234,5 | 1.234,50 | 1234.50
-const formatarReais = (v: string) =>
-  v === "" || isNaN(Number(v)) ? "" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-function lerReais(texto: string): string {
-  let t = texto.replace(/[^\d.,-]/g, "");
-  if (!t) return "";
-  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
-  else if ((t.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(t)) t = t.replace(/\./g, "");
-  const n = Number(t);
-  return isNaN(n) ? "" : String(Math.round(n * 100) / 100);
-}
-
-function CampoMoeda({
+// valor em reais: guarda "1234.5" (ponto decimal, como o banco); digitado pelo CampoMoeda
+function CampoReais({
   id,
   valor,
   onChange,
   placeholder = "0,00",
   desabilitado,
   titulo,
+  negativo,
 }: {
   id: string;
+  /** numero em texto com ponto decimal ("1234.56"); "" = vazio */
   valor: string;
   onChange: (v: string) => void;
   placeholder?: string;
   desabilitado?: boolean;
   titulo?: string;
+  negativo?: boolean;
 }) {
-  const [focado, setFocado] = useState(false);
-  const [texto, setTexto] = useState("");
   return (
     <div className="relative">
       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500 pointer-events-none">R$</span>
-      <input
+      <CampoMoeda
         id={id}
-        inputMode="decimal"
-        autoComplete="off"
         placeholder={placeholder}
-        value={focado ? texto : formatarReais(valor)}
-        onFocus={() => {
-          setTexto(valor === "" ? "" : formatarReais(valor));
-          setFocado(true);
-        }}
-        onChange={(e) => {
-          setTexto(e.target.value);
-          onChange(lerReais(e.target.value));
-        }}
-        onBlur={() => setFocado(false)}
+        valor={valor === "" || valor === "-" ? valor : Number(valor)}
+        onChange={(t, n) => onChange(Number.isNaN(n) ? (t === "-" ? "-" : "") : String(n))}
+        negativo={negativo}
         disabled={desabilitado}
         title={titulo}
         className={`${classeCampo} pl-9 text-right tabular-nums disabled:bg-slate-50 disabled:text-slate-600 disabled:cursor-not-allowed`}
@@ -933,11 +913,11 @@ export default function TelaCadastroObras({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <Rotulo htmlFor="obra-valor-produto" texto="Materiais" />
-                <CampoMoeda id="obra-valor-produto" valor={String(novaObra.valor_produto ?? "")} onChange={(v) => setNovaObra({ ...novaObra, valor_produto: v })} />
+                <CampoReais id="obra-valor-produto" valor={String(novaObra.valor_produto ?? "")} onChange={(v) => setNovaObra({ ...novaObra, valor_produto: v })} />
               </div>
               <div>
                 <Rotulo htmlFor="obra-valor-servico" texto="Serviço" />
-                <CampoMoeda id="obra-valor-servico" valor={String(novaObra.valor_servico ?? "")} onChange={(v) => setNovaObra({ ...novaObra, valor_servico: v })} />
+                <CampoReais id="obra-valor-servico" valor={String(novaObra.valor_servico ?? "")} onChange={(v) => setNovaObra({ ...novaObra, valor_servico: v })} />
               </div>
               <div>
                 <Rotulo texto="Total da venda" />
@@ -950,7 +930,7 @@ export default function TelaCadastroObras({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
               <div>
                 <Rotulo htmlFor="obra-valor-faturamento-direto" texto="Valor de Faturamento Direto" />
-                <CampoMoeda
+                <CampoReais
                   id="obra-valor-faturamento-direto"
                   valor={String(novaObra.valor_faturamento_direto ?? "")}
                   onChange={(v) => setNovaObra({ ...novaObra, valor_faturamento_direto: v })}
@@ -1334,7 +1314,7 @@ function ValoresErpObra({
         ).map(([chave, texto, origem, nota]) => (
           <div key={chave}>
             <Rotulo htmlFor={`erp-${chave}`} texto={texto} />
-            <CampoMoeda id={`erp-${chave}`} valor={valores[chave]} onChange={(v) => onChange({ ...valores, [chave]: v })} />
+            <CampoReais negativo={chave !== "venda"} id={`erp-${chave}`} valor={valores[chave]} onChange={(v) => onChange({ ...valores, [chave]: v })} />
             <p className="flex justify-between gap-2 text-xs mt-1">
               <span className="text-slate-500 truncate">{origem}</span>
               <span className="text-slate-500 tabular-nums whitespace-nowrap">{nota ?? `${pct(Number(valores[chave] || 0))} do faturamento`}</span>

@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { idDoCampo } from "./navegacao";
 import { num } from "./numeros";
+import { CampoMoeda } from "../CampoMoeda";
 import { lerNumero as lerNumeroApp } from "../numero";
 import { ler } from "./processo";
 import type { Processo } from "./tipos";
@@ -162,6 +163,20 @@ export function CampoNumero({
   const n = num(valor);
   const preenchido = n !== 0 || zeroVisivel;
   const mostrar = preenchido ? n.toLocaleString("pt-BR", { maximumFractionDigits: casas }) : "";
+  // casas = 2: dinheiro (preco, frete, seguro), digitado da direita para a esquerda como no resto do app
+  if (casas === 2)
+    return (
+      <CampoMoeda
+        id={id}
+        aria-label={rotuloAcessivel}
+        title={titulo}
+        disabled={desabilitado}
+        placeholder={placeholder}
+        valor={preenchido ? n : ""}
+        onChange={(_, v) => onChange(Number.isNaN(v) ? 0 : v)}
+        className={`${classe} text-right tabular-nums ${estimado ? classeEstimado : ""}`}
+      />
+    );
   return (
     <input
       id={id}
@@ -178,8 +193,8 @@ export function CampoNumero({
       }}
       onChange={(e) => {
         setTexto(e.target.value);
-        // casas = 2: valor em dinheiro (preco, frete, seguro) -> regra geral; pesos, quantidades e cambio: ponto e decimal
-        onChange(lerNumero(e.target.value, casas === 2));
+        // pesos, quantidades e cambio: ponto e decimal
+        onChange(lerNumero(e.target.value));
       }}
       onBlur={() => setFoco(false)}
       className={`${classe} text-right tabular-nums ${estimado ? classeEstimado : ""}`}

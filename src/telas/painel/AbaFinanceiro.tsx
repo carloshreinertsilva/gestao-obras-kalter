@@ -1,3 +1,4 @@
+import { CampoMoeda } from "../../CampoMoeda";
 import type { Dispatch } from "react";
 import ValorAjustavel from "../../ValorAjustavel";
 import { formatarDataSegura, formatarMoeda, selecionarTextoAoFocar, formatarEntradaDataBR, labelStatusParcelaCalculado, classeStatusParcela } from "../../utils";
@@ -126,16 +127,13 @@ export default function AbaFinanceiro({
               }
               className="border rounded-lg p-3 outline-none focus:border-[#2A6377]"
             />
-            <input
-              type="number"
-              step="0.01"
-              min="0"
+            <CampoMoeda
               placeholder="Valor previsto"
-              value={novaParcelaCliente.valor_previsto}
-              onChange={(e) =>
+              valor={novaParcelaCliente.valor_previsto === "" ? "" : Number(novaParcelaCliente.valor_previsto)}
+              onChange={(_, n) =>
                 setNovaParcelaCliente({
                   ...novaParcelaCliente,
-                  valor_previsto: e.target.value,
+                  valor_previsto: Number.isNaN(n) ? "" : String(n),
                 })
               }
               className="border rounded-lg p-3 outline-none focus:border-[#2A6377]"

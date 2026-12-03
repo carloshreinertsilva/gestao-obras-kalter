@@ -10,7 +10,7 @@ import { NfsePortalNacional } from "./NfsePortalNacional";
 import { exportarCsv, formatarDataSegura, formatarMoeda, normalizarNomeArquivo } from "./utils";
 import type { Usuario } from "./types";
 import { formatarNumero, lerNumero } from "./numero";
-import { CampoNumero } from "./CampoNumero";
+import { CampoMoeda } from "./CampoMoeda";
 import { mensagemErro } from "./erros";
 import EntradaArquivos from "./EntradaArquivos";
 import {
@@ -1073,11 +1073,9 @@ const Campo = ({
   <div>
     <label className="block text-xs font-semibold mb-1">{rotulo}</label>
     {decimal ? (
-      // valor em reais: ao sair do campo mostra como foi lido ("850.00" -> "850,00")
-      <CampoNumero
+      <CampoMoeda
         valor={valor}
         onChange={onChange}
-        casasMax={2}
         placeholder={placeholder}
         aria-invalid={erro ? true : undefined}
         className={`border rounded-lg px-2 py-2 w-full text-sm ${erro ? "border-red-500" : ""}`}

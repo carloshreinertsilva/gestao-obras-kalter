@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatarNumero, lerNumero, normalizarTexto } from "./numero";
+import { formatarNumero, lerNumero, normalizarTexto, mascaraMoeda } from "./numero";
 
 describe("lerNumero", () => {
   it.each([
@@ -104,5 +104,29 @@ describe("normalizarTexto (o que o campo mostra ao sair)", () => {
       expect(lerNumero(texto, { medida })).toBeCloseTo(n, 6);
       expect(lerNumero(normalizarTexto(texto, casas, { medida }), { medida })).toBe(lerNumero(texto, { medida })); // estavel
     }
+  });
+});
+
+describe("mascaraMoeda (digitação da direita para a esquerda)", () => {
+  it("digitando 363.000,00 tecla a tecla", () => {
+    let t = "";
+    const passos = [...'36300000'].map((d) => (t = mascaraMoeda(t + d)));
+    expect(passos).toEqual(["0,03", "0,36", "3,63", "36,30", "363,00", "3.630,00", "36.300,00", "363.000,00"]);
+  });
+  it("vírgula e ponto digitados por hábito não mudam o valor", () => {
+    let t = "";
+    for (const c of "363000,00") t = mascaraMoeda(t + c);
+    expect(t).toBe("363.000,00");
+  });
+  it("apagar volta um dígito e, ao zerar, esvazia; 0 digitado vale 0,00", () => {
+    expect(mascaraMoeda("1.234,5", { apagando: true })).toBe("123,45");
+    expect(mascaraMoeda("0,0", { apagando: true })).toBe("");
+    expect(mascaraMoeda("0")).toBe("0,00");
+  });
+  it("negativo só onde é permitido; limite de 13 dígitos", () => {
+    expect(mascaraMoeda("-1.234,56", { negativo: true })).toBe("-1.234,56");
+    expect(mascaraMoeda("-", { negativo: true })).toBe("-");
+    expect(mascaraMoeda("-5")).toBe("0,05");
+    expect(mascaraMoeda("99.999.999.999,999")).toBe("99.999.999.999,99");
   });
 });

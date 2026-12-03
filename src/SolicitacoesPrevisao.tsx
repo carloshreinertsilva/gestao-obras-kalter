@@ -23,7 +23,7 @@ import { ErroCarga, useDialogos } from "./Dialogos";
 import { Modal } from "./Modal";
 import { BotaoExportar, SeloDiasParados, diasUteisDesde, maisRecente, numCsv, useFiltroSalvo } from "./modulos_lista";
 import { lerNumero } from "./numero";
-import { CampoNumero } from "./CampoNumero";
+import { CampoMoeda } from "./CampoMoeda";
 import EntradaArquivos from "./EntradaArquivos";
 import { semDuplicados, textoProgresso } from "./arquivosRegras";
 import { mensagemErro } from "./erros";
@@ -411,30 +411,27 @@ export function ModalSolicitarPrevisao({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-500 mb-1">Disponível (opcional)</label>
-                <CampoNumero
+                <CampoMoeda
                   valor={disponivel}
                   onChange={setDisponivel}
-                  casasMax={2}
                   placeholder="0,00"
                   className="w-full border rounded-lg px-3 py-2 text-sm"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-500 mb-1">Necessário (opcional)</label>
-                <CampoNumero
+                <CampoMoeda
                   valor={necessario}
                   onChange={setNecessario}
-                  casasMax={2}
                   placeholder="0,00"
                   className="w-full border rounded-lg px-3 py-2 text-sm"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Valor do aumento *</label>
-                <CampoNumero
+                <CampoMoeda
                   valor={valorAumento}
                   onChange={setValorAumento}
-                  casasMax={2}
                   placeholder="0,00"
                   className={`w-full border rounded-lg px-3 py-2 text-sm font-semibold ${erro && campoErro === "valor" ? "border-red-400" : ""}`}
                 />
@@ -467,10 +464,9 @@ export function ModalSolicitarPrevisao({
                           {listaOrigens.filter((f) => f.codigo_projeto !== destino).map(opcaoFamilia)}
                         </select>
                       </div>
-                      <CampoNumero
+                      <CampoMoeda
                         valor={o.valor}
                         onChange={(t) => setOrigens((prev) => prev.map((x, k) => (k === i ? { ...x, valor: t } : x)))}
-                        casasMax={2}
                         placeholder="Valor"
                         disabled={semSaldo}
                         className={`w-32 border rounded-lg px-3 py-2 text-sm disabled:bg-slate-100 ${problema && !semSaldo ? "border-red-400 bg-red-50 text-red-700" : ""}`}
