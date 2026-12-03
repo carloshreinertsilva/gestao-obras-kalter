@@ -39,6 +39,7 @@ import type { Usuario } from "./types";
 import EntradaArquivos from "./EntradaArquivos";
 import { semDuplicados, textoProgresso } from "./arquivosRegras";
 import { mensagemErro } from "./erros";
+import { VEICULOS } from "./Fretes";
 
 // Solicitacao de faturamento (2026-10-15): gestor pede -> logistica (flag aprova_faturamento)
 // confere e informa o transporte -> fiscal (perfil "fiscal") emite a NF no ERP -> o robo liga a NF.
@@ -83,6 +84,7 @@ export interface SolicitacaoFaturamento {
   nome_devolveu: string | null;
   motivo_cancelamento: string | null;
   faturado_em: string | null;
+  id_frete: string | null; // frete da entrega (p37): criado ou escolhido na conferencia da logistica
   created_at: string;
   romaneios?: Pick<RomaneioSolicitacao, "numero_romaneio" | "situacao" | "erro">[]; // so nas listas (SELECT_LISTA)
 }
@@ -707,6 +709,25 @@ function FragmentoFamilia({
   );
 }
 
+const KALTER_IBGE = 4209102; // Joinville: origem do frete de faturamento
+interface FreteObra {
+  id: string;
+  numero: number;
+  status: string;
+  valor_cotado: number;
+  tipo_veiculo: string | null;
+  transportadora_nome: string | null;
+  tipo_documento: string | null;
+  numero_documento: string | null;
+}
+interface SugestaoFrete {
+  transportadora_codigo: number;
+  transportadora_nome: string;
+  km: number | null;
+  preco: number;
+  atende: boolean;
+}
+
 // ------------------------------------------------------------------------------------------------
 // Conferencia da logistica: quantidades aprovadas + transporte
 // ------------------------------------------------------------------------------------------------
@@ -738,6 +759,65 @@ function ModalConferencia({
   const [sujo, setSujo] = useState(false);
   const aviso = useAviso();
   const { confirmar } = useDialogos();
+
+  // frete da entrega (p37): a logistica informa veiculo e valor; o banco compara com a verba da .510 da obra.
+  // Sem verba a SF nao e liberada e o gestor e os assistentes sao avisados (frete_avaliar).
+  const [veiculo, setVeiculo] = useState("");
+  const [valorFrete, setValorFrete] = useState("");
+  const [freteExistente, setFreteExistente] = useState(""); // id de um frete ja liberado da obra (mesmo caminhao)
+  const [fretesObra, setFretesObra] = useState<FreteObra[]>([]);
+  const [verba, setVerba] = useState<number | null>(null);
+  const [cidadeObra, setCidadeObra] = useState<number | null>(null);
+  const [sugestoesFrete, setSugestoesFrete] = useState<SugestaoFrete[] | null>(null);
+  const [bloqueado, setBloqueado] = useState("");
+
+  useEffect(() => {
+    if (!produto) return;
+    let ativo = true;
+    (async () => {
+      const [obra, fretes, saldo] = await Promise.all([
+        supabase.from("obras").select("cidade_ibge").eq("id", solicitacao.id_obra).maybeSingle(),
+        (supabase as any)
+          .from("fretes")
+          .select("id, numero, status, valor_cotado, tipo_veiculo, transportadora_nome, tipo_documento, numero_documento")
+          .eq("id_obra", solicitacao.id_obra)
+          .in("status", ["liberado", "bloqueado"])
+          .order("numero", { ascending: false }),
+        (supabase as any).rpc("frete_saldo", { p_id_obra: solicitacao.id_obra, p_excluir: solicitacao.id_frete }),
+      ]);
+      if (!ativo) return;
+      setCidadeObra((obra.data as { cidade_ibge: number | null } | null)?.cidade_ibge ?? null);
+      const lista = ((fretes.data as FreteObra[]) || []);
+      const proprio = lista.find((f) => f.id === solicitacao.id_frete);
+      // frete desta SF (tentativa sem verba ou devolucao do fiscal): volta preenchido
+      if (proprio && proprio.tipo_documento === "sf") {
+        setVeiculo(proprio.tipo_veiculo || "");
+        setValorFrete(proprio.valor_cotado ? String(proprio.valor_cotado).replace(".", ",") : "");
+      } else if (proprio) setFreteExistente(proprio.id);
+      setFretesObra(lista.filter((f) => f.status === "liberado" && (f.id === solicitacao.id_frete || f.tipo_documento !== "sf" || f.numero_documento !== String(solicitacao.numero))));
+      setVerba(saldo.error ? null : Number(saldo.data));
+    })();
+    return () => {
+      ativo = false;
+    };
+  }, [produto, solicitacao.id_obra, solicitacao.id_frete, solicitacao.numero]);
+
+  // sugestao da tabela de fretes (tarifas por transportadora e veiculo + historico de CT-e); o valor e o da logistica
+  useEffect(() => {
+    if (!produto || !veiculo || !cidadeObra) {
+      setSugestoesFrete(null);
+      return;
+    }
+    let ativo = true;
+    (supabase as any)
+      .rpc("frete_sugestoes", { p_origem: KALTER_IBGE, p_destino: cidadeObra, p_tipo_veiculo: veiculo })
+      .then(({ data, error }: { data: SugestaoFrete[] | null; error: unknown }) => {
+        if (ativo) setSugestoesFrete(error ? [] : (data || []).filter((x) => x.atende && x.preco > 0).sort((a, b) => a.preco - b.preco).slice(0, 3));
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [produto, veiculo, cidadeObra]);
 
   useEffect(() => {
     if (produto)
@@ -818,6 +898,9 @@ function ModalConferencia({
     if (r.preenchidos) setSujo(true);
   };
 
+  const freteSel = fretesObra.find((f) => f.id === freteExistente) || null;
+  const semVerba = produto && !freteSel && verba !== null && n(valorFrete) > 0 && n(valorFrete) > verba + 0.005;
+
   const aprovar = async () => {
     setErro("");
     let transportadora = "";
@@ -832,6 +915,10 @@ function ModalConferencia({
       // peso digitado que nao da para entender nao some em silencio
       if ([pesoBruto, pesoLiquido].some((t) => t.trim() !== "" && Number.isNaN(n(t))))
         return setErro("Peso inválido: use só números (ex.: 850,5).");
+      if (!freteExistente) {
+        if (!veiculo) return setErro("Informe o tipo de veículo do frete.");
+        if (!(n(valorFrete) > 0)) return setErro("Informe o valor do frete.");
+      }
     }
     const qtdInvalida = itens.find((i) => (qtd[i.sequencia] ?? "").trim() !== "" && Number.isNaN(lerNumero(qtd[i.sequencia], { medida: true })));
     if (qtdInvalida) return setErro(`Quantidade inválida no item ${qtdInvalida.sequencia}: use só números (ex.: 1,5).`);
@@ -899,21 +986,35 @@ function ModalConferencia({
                   <b>Transportadora:</b> {transportadora}
                 </span>
                 <span className="block">
+                  <b>Frete:</b>{" "}
+                  {freteSel
+                    ? `frete ${freteSel.numero} já liberado (${formatarMoeda(freteSel.valor_cotado)})`
+                    : `${veiculo} · ${formatarMoeda(n(valorFrete))}`}
+                  {verba !== null && !freteSel && ` · verba de frete disponível ${formatarMoeda(Math.max(verba, 0))}`}
+                </span>
+                {semVerba && (
+                  <span className="block mt-1 text-red-700 font-semibold">
+                    O frete passa da verba disponível: a SF não será liberada e o gestor e os assistentes da obra serão avisados para pedir
+                    aumento ou transferência de verba.
+                  </span>
+                )}
+                <span className="block">
                   <b>Data do romaneio:</b> hoje, {new Date().toLocaleDateString("pt-BR")}
                   {solicitacao.data_desejada ? ` · faturar até ${formatarDataSegura(solicitacao.data_desejada)}` : ""}
                 </span>
               </>
             )}
-            <span className="block mt-2">A solicitação segue para o fiscal emitir a NF.</span>
+            {!semVerba && <span className="block mt-2">A solicitação segue para o fiscal emitir a NF.</span>}
           </>
         ),
-        rotuloConfirmar: "Aprovar e enviar ao fiscal",
+        rotuloConfirmar: semVerba ? "Registrar o frete e avisar o gestor" : "Aprovar e enviar ao fiscal",
         rotuloCancelar: "Voltar",
       }))
     )
       return;
     setEnviando(true);
-    const { error } = await supabase.rpc("faturamento_logistica_aprovar", {
+    setBloqueado("");
+    const { data, error } = await supabase.rpc("faturamento_logistica_aprovar", {
       p_id: solicitacao.id,
       p_itens: itens.map((i) => ({ sequencia: i.sequencia, quantidade: qtdNum(i), volumes: produto ? volNum(i) : null })),
       p_peso_bruto: produto ? n(pesoBruto) || null : null,
@@ -923,9 +1024,16 @@ function ModalConferencia({
       p_codigo_transportadora: codigo,
       p_transportadora: produto ? transportadora : null,
       p_observacao: obs,
+      p_frete: produto ? (freteSel ? { id_frete: freteSel.id } : { tipo_veiculo: veiculo, valor: n(valorFrete) }) : null,
     });
     setEnviando(false);
     if (error) return setErro(mensagemErro(error));
+    if (data === "frete_bloqueado") {
+      const msg = `Sem verba de frete na ${solicitacao.codigo_obra}.510 para ${formatarMoeda(n(valorFrete))}. A SF ${solicitacao.numero} continua com a logística; o gestor e os assistentes da obra foram avisados para pedir verba. Quando a verba entrar, aprove de novo.`;
+      setBloqueado(msg);
+      aviso.erro(msg);
+      return;
+    }
     aviso.sucesso(
       `SF ${solicitacao.numero} aprovada e enviada ao fiscal.` + (produto ? " O romaneio será gerado no ERP em alguns minutos." : ""),
     );
@@ -1113,6 +1221,87 @@ function ModalConferencia({
                 <p className="text-xs text-slate-500 mt-1">
                   * obrigatório. Lista do cadastro do ERP (o romaneio exige o código). Não achou? Cadastre no ERP; aparece aqui na próxima sincronização.
                 </p>
+              </div>
+              <div className="col-span-2 md:col-span-4 rounded-xl border p-3 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-slate-700 flex items-center gap-1.5">
+                    <Truck size={15} className="text-[#2A6377]" aria-hidden="true" /> Frete *
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    Verba de frete disponível ({solicitacao.codigo_obra}.510):{" "}
+                    <b className={verba !== null && verba <= 0 ? "text-red-600" : ""}>{verba === null ? "…" : formatarMoeda(Math.max(verba, 0))}</b>
+                  </p>
+                </div>
+                {fretesObra.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Vai no mesmo caminhão de outro frete já liberado?</label>
+                    <select value={freteExistente} onChange={(e) => setFreteExistente(e.target.value)} className="border rounded-lg px-2 py-2 w-full bg-white text-sm">
+                      <option value="">Não, frete novo para esta SF</option>
+                      {fretesObra.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          Frete {f.numero} · {f.tipo_veiculo || "veículo não informado"} · {f.transportadora_nome || "sem transportadora"} ·{" "}
+                          {formatarMoeda(f.valor_cotado)}
+                          {f.tipo_documento === "sf" ? ` (SF ${f.numero_documento})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {!freteSel && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Tipo de veículo *</label>
+                      <select value={veiculo} onChange={(e) => setVeiculo(e.target.value)} className="border rounded-lg px-2 py-2 w-full bg-white text-sm">
+                        <option value="">Selecione…</option>
+                        {VEICULOS.map((v) => (
+                          <option key={v} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Valor do frete (R$) *</label>
+                      <CampoNumero valor={valorFrete} onChange={setValorFrete} casas={2} className="border rounded-lg px-2 py-2 w-full text-right text-sm" />
+                    </div>
+                  </div>
+                )}
+                {!freteSel && veiculo && sugestoesFrete && sugestoesFrete.length > 0 && (
+                  <div className="text-xs text-slate-600">
+                    <p className="font-semibold">Sugestão da tabela de fretes ({veiculo}):</p>
+                    <ul className="mt-1 space-y-0.5">
+                      {sugestoesFrete.map((x) => (
+                        <li key={x.transportadora_codigo}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setValorFrete(String(x.preco).replace(".", ","));
+                              if (transportadoras.some((t) => t.codigo === x.transportadora_codigo)) setCodTransp(String(x.transportadora_codigo));
+                              setSujo(true);
+                            }}
+                            className="text-[#2A6377] hover:underline"
+                          >
+                            {x.transportadora_nome}: {formatarMoeda(x.preco)}
+                            {x.km ? ` · ${formatarNumero(x.km, 0, 0)} km` : ""}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-slate-500 mt-1">Clique para usar; o valor pode ser ajustado para este frete.</p>
+                  </div>
+                )}
+                {!freteSel && veiculo && sugestoesFrete && sugestoesFrete.length === 0 && (
+                  <p className="text-xs text-slate-500">Sem tarifa cadastrada para {veiculo} nesta rota. Informe o valor cotado.</p>
+                )}
+                {!freteSel && veiculo && !cidadeObra && (
+                  <p className="text-xs text-slate-500">A obra não tem cidade cadastrada: sem sugestão de preço. Informe o valor cotado.</p>
+                )}
+                {semVerba && (
+                  <p className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2">
+                    O valor passa da verba de frete disponível. Sem verba, a SF não é liberada e o gestor e os assistentes da obra são avisados.
+                  </p>
+                )}
+                {bloqueado && <p className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 font-semibold">{bloqueado}</p>}
               </div>
             </div>
           ) : (
@@ -1483,6 +1672,13 @@ export function DetalheSolicitacaoFaturamento({
                 </p>
               ) : (
                 <p className="text-slate-500">Serviço: sem transporte.</p>
+              )}
+              {sol.id_frete && (
+                <p className="mt-1">
+                  <a href={`/fretes/${sol.id_frete}`} className="text-[#2A6377] font-semibold hover:underline">
+                    Ver o frete desta entrega
+                  </a>
+                </p>
               )}
               {sol.observacao_logistica && <p className="mt-1 whitespace-pre-wrap text-slate-600">{sol.observacao_logistica}</p>}
             </Bloco>

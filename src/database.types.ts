@@ -3936,8 +3936,9 @@ export type Database = {
           p_peso_liquido: number
           p_transportadora: string
           p_volumes: number
+          p_frete?: Json
         }
-        Returns: undefined
+        Returns: string
       }
       faturamento_salvar: {
         Args: {

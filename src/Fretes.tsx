@@ -201,6 +201,7 @@ const DOCUMENTOS: Record<string, string> = {
   sma: "SMA",
   pedido_compra: "Pedido de compra",
   pedido_venda: "Pedido de venda",
+  sf: "Faturamento (SF)", // criado pela conferencia do faturamento (p37); nao aparece na escolha manual
   outro: "Outro",
 };
 
@@ -213,6 +214,7 @@ const EVENTO: Record<string, string> = {
   bloqueado: "Bloqueado por falta de verba",
   cancelado: "Cancelado",
   realizado: "Realizado (CT-e)",
+  sem_cte: "Sem CT-e há mais de 15 dias", // alerta diario (p38)
 };
 
 const hojeISO = () => new Date().toLocaleDateString("sv-SE");
@@ -1124,7 +1126,9 @@ function ModalFrete({
               <Rotulo texto="Tipo de documento" />
               <select value={tipoDoc} onChange={(e) => setTipoDoc(e.target.value)} className="border rounded-lg px-2 py-2 w-full text-sm bg-white">
                 <option value="">—</option>
-                {Object.entries(DOCUMENTOS).map(([k, v]) => (
+                {Object.entries(DOCUMENTOS)
+                  .filter(([k]) => k !== "sf" || tipoDoc === "sf")
+                  .map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
                   </option>
