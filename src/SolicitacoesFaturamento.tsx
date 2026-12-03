@@ -567,7 +567,7 @@ function ModalSolicitarFaturamento({
                       <th className="px-3 py-2 text-right">Pedido</th>
                       <th className="px-3 py-2 text-right">Saldo</th>
                       <th className="px-3 py-2 text-center w-24">%</th>
-                      <th className="px-3 py-2 text-center w-36">Valor (R$)</th>
+                      <th className="px-3 py-2 text-center w-52">Valor (R$)</th>
                       <th className="px-3 py-2 text-right">Qtd.</th>
                     </tr>
                   </thead>
@@ -611,7 +611,7 @@ function ModalSolicitarFaturamento({
                                     valor={ent.valor ?? (q > 0 ? valorDe(i).toFixed(2).replace(".", ",") : "")}
                                     onChange={(t) => porValor(i, t)}
                                     casasMax={2}
-                                    className="border rounded px-2 py-1 w-full text-right"
+                                    className="border rounded px-2 py-1 w-full min-w-36 text-right"
                                   />
                                   <button
                                     title="Faturar o saldo todo deste item"
