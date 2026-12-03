@@ -286,7 +286,7 @@ export default function TelaFornecedores({ falhaAoCarregar }: { falhaAoCarregar:
                 })}
               </ul>
               <p className="text-xs text-slate-500 border-t pt-2">
-                {t.classes["—"]} sem classe (menos de 5 itens e 5 NF-e) · {t.classes.IN} inativo(s) no cadastro.
+                {t.classes["—"]} sem classe (nenhum item ou NF-e avaliado) · {t.classes.IN} inativo(s) no cadastro.
               </p>
             </section>
           </div>

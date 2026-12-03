@@ -57,12 +57,13 @@ describe("nota e classe", () => {
     expect(calcularNota({ prazo: 50, quantidade: 100, qualidade: 100, preco: 100 }, { ...pesos, prazo: 0 })).toBe(100);
     expect(calcularNota({ prazo: null, quantidade: null, qualidade: null, preco: null }, pesos)).toBeNull();
   });
-  it("faixas A–D e sem classe com poucos dados", () => {
+  it("faixas A–D e sem classe só quando não há nada avaliado", () => {
     expect(classe(90, 5)).toBe("A");
     expect(classe(89.9, 5)).toBe("B");
     expect(classe(60, 5)).toBe("C");
     expect(classe(59.9, 5)).toBe("D");
-    expect(classe(100, 4)).toBe("—");
+    expect(classe(100, 1)).toBe("A");
+    expect(classe(100, 0)).toBe("—");
   });
 });
 

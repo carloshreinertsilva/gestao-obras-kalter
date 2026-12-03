@@ -13,7 +13,8 @@
 //   pesam. Difere do painel local, que contava qualquer valor acima de zero.
 // - Preco: NF-e sem divergencia de valor a maior no lancamento (DIVLANNF tipo 4).
 // Pedido encerrado (sit 2): o saldo nao recebido vale como cancelado. Criterio sem base e ignorado (o peso vai para os
-// outros). Classe: A >= 90, B >= 75, C >= 60, D < 60; "—" com menos de 5 itens e 5 NFs; "IN" = inativo no cadastro.
+// outros). Classe: A >= 90, B >= 75, C >= 60, D < 60; "—" = sem item nem NF avaliado
+// no periodo (o minimo de 5 saiu em 03/12/2026, decisao do Carlos); "IN" = inativo no cadastro.
 // Datas no formato do ERP (AAAAMMDD, numero). Internamente: numero do dia (dias desde 01/01/1970, UTC).
 
 export type Criterio = "prazo" | "quantidade" | "qualidade" | "preco";
@@ -23,7 +24,7 @@ export type Classe = "A" | "B" | "C" | "D" | "—" | "IN";
 export const PESOS_PADRAO: Pesos = { prazo: 35, quantidade: 15, qualidade: 35, preco: 15 };
 export const CRITERIOS: Criterio[] = ["prazo", "quantidade", "qualidade", "preco"];
 export const FAIXA_QTD: [number, number] = [0.98, 1.1];
-export const MIN_ITENS = 5;
+export const MIN_ITENS = 1;
 /** Avaria/divergencia no BeeStock so conta a partir desta quantidade (abaixo = arredondamento). */
 export const MIN_QTD_BEESTOCK = 1;
 export const temAvaria = (b: { qtd_avaria: number }) => b.qtd_avaria >= MIN_QTD_BEESTOCK;

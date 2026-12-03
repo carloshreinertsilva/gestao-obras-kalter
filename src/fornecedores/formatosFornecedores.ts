@@ -6,7 +6,7 @@ export const TITULO_CLASSE: Record<Classe, string> = {
   B: "Classe B: nota de 75 a 89",
   C: "Classe C: nota de 60 a 74",
   D: "Classe D: nota abaixo de 60",
-  "—": "Sem classe: menos de 5 itens e menos de 5 NFs no período",
+  "—": "Sem classe: nenhum item ou NF avaliado no período",
   IN: "Inativo no cadastro do ERP",
 };
 
