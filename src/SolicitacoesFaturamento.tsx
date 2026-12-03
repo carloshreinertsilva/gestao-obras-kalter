@@ -263,6 +263,8 @@ function ModalSolicitarFaturamento({
 }) {
   const [itens, setItens] = useState<ItemDisponivel[] | null>(null);
   const [qtd, setQtd] = useState<Record<number, number>>({});
+  // servico: o valor exato e que vale (o fiscal fatura numa linha nova do pedido, qtde 1); a quantidade e so referencia
+  const [valores, setValores] = useState<Record<number, number>>({});
   const [entrada, setEntrada] = useState<Record<number, { pct?: string; valor?: string }>>({});
   const [dataDesejada, setDataDesejada] = useState(existente?.solicitacao.data_desejada || "");
   const [observacao, setObservacao] = useState(existente?.solicitacao.observacao || "");
@@ -303,6 +305,14 @@ function ModalSolicitarFaturamento({
               q[i.sequencia] = Math.min(num(i.quantidade_solicitada), saldoPorSeq.get(i.sequencia) || 0);
           });
           setQtd(q);
+          if (tipo === "servico") {
+            const v: Record<number, number> = {};
+            existente.itens.forEach((i) => {
+              const d = disponiveis.find((x) => x.sequencia === i.sequencia);
+              if (d) v[i.sequencia] = Math.min(num(i.valor_solicitado), num(d.valor_saldo));
+            });
+            setValores(v);
+          }
           setForaDoSaldo(error ? [] : itensForaDoSaldo(existente.itens, disponiveis));
         }
       });
@@ -321,7 +331,18 @@ function ModalSolicitarFaturamento({
     return [...mapa.entries()];
   }, [itens]);
 
-  const valorDe = (i: ItemDisponivel) => Math.round(num(qtd[i.sequencia]) * num(i.valor_unitario_ipi) * 100) / 100;
+  const servico = tipo === "servico";
+  const valorDe = (i: ItemDisponivel) =>
+    servico ? num(valores[i.sequencia]) : Math.round(num(qtd[i.sequencia]) * num(i.valor_unitario_ipi) * 100) / 100;
+  const valorNoSaldo = (i: ItemDisponivel, v: number) => Math.max(0, Math.min(Math.round(v * 100) / 100, num(i.valor_saldo)));
+  // mesma conta do banco (sf_gravar_itens): 4 casas, dentro do saldo
+  const qtdDoValor = (i: ItemDisponivel, v: number) =>
+    v > 0 && num(i.valor_unitario_ipi) > 0 ? Math.min(Math.max(arred4(v / num(i.valor_unitario_ipi)), 0.0001), num(i.saldo)) : 0;
+  const definirValor = (i: ItemDisponivel, v: number) => {
+    const valor = valorNoSaldo(i, v);
+    setValores((p) => ({ ...p, [i.sequencia]: valor }));
+    setQtd((p) => ({ ...p, [i.sequencia]: qtdDoValor(i, valor) }));
+  };
   const total = (itens || []).reduce((a, i) => a + valorDe(i), 0);
   const nItens = (itens || []).filter((i) => num(qtd[i.sequencia]) > 0).length;
 
@@ -334,12 +355,14 @@ function ModalSolicitarFaturamento({
     setEntrada((p) => ({ ...p, [i.sequencia]: { pct: txt } }));
     // % : ponto unico e decimal ("12.5" = 12,5%), como antes
     const v = lerNumero(txt, { medida: true });
+    if (servico) return definirValor(i, Number.isFinite(v) ? (v / 100) * num(i.valor_pedido) : 0);
     definirQtd(i, Number.isFinite(v) ? (v / 100) * num(i.quantidade_pedido) : 0);
   };
   const porValor = (i: ItemDisponivel, txt: string) => {
     setEntrada((p) => ({ ...p, [i.sequencia]: { valor: txt } }));
     // R$: leitura unica ("850.00" = 850, antes 85.000 e cortado no saldo)
     const v = lerNumero(txt);
+    if (servico) return definirValor(i, Number.isFinite(v) ? v : 0);
     definirQtd(i, Number.isFinite(v) && num(i.valor_unitario_ipi) > 0 ? v / num(i.valor_unitario_ipi) : 0);
   };
   const saldoTotal = (lista: ItemDisponivel[]) => {
@@ -347,6 +370,7 @@ function ModalSolicitarFaturamento({
     const q: Record<number, number> = {};
     lista.forEach((i) => (q[i.sequencia] = num(i.saldo)));
     setQtd((p) => ({ ...p, ...q }));
+    setValores((p) => ({ ...p, ...Object.fromEntries(lista.map((i) => [i.sequencia, num(i.valor_saldo)])) }));
     setEntrada((p) => {
       const n = { ...p };
       lista.forEach((i) => delete n[i.sequencia]);
@@ -358,8 +382,13 @@ function ModalSolicitarFaturamento({
     if (!Number.isFinite(v) || v <= 0) return;
     setSujo(true);
     const q: Record<number, number> = {};
-    (itens || []).forEach((i) => (q[i.sequencia] = Math.min(arred4((v / 100) * num(i.quantidade_pedido)), num(i.saldo))));
+    const vs: Record<number, number> = {};
+    (itens || []).forEach((i) => {
+      vs[i.sequencia] = valorNoSaldo(i, (v / 100) * num(i.valor_pedido));
+      q[i.sequencia] = servico ? qtdDoValor(i, vs[i.sequencia]) : Math.min(arred4((v / 100) * num(i.quantidade_pedido)), num(i.saldo));
+    });
     setQtd(q);
+    setValores(vs);
     setEntrada({});
   };
 
@@ -425,7 +454,7 @@ function ModalSolicitarFaturamento({
         p_tipo: tipo,
         p_data_desejada: dataDesejada || null,
         p_observacao: observacao,
-        p_itens: (itens || []).filter((i) => num(qtd[i.sequencia]) > 0).map((i) => ({ sequencia: i.sequencia, quantidade: qtd[i.sequencia] })),
+        p_itens: (itens || []).filter((i) => num(qtd[i.sequencia]) > 0).map((i) => ({ sequencia: i.sequencia, quantidade: qtd[i.sequencia], ...(servico ? { valor: valorDe(i) } : {}) })),
         p_enviar: enviar,
         p_anexos: novosAnexos,
       });
@@ -520,6 +549,7 @@ function ModalSolicitarFaturamento({
                   onClick={() => {
                     setSujo(true);
                     setQtd({});
+                    setValores({});
                     setEntrada({});
                   }}
                   className="px-3 py-1 rounded-lg text-slate-500 hover:text-slate-700"
@@ -601,9 +631,13 @@ function ModalSolicitarFaturamento({
                                       Math.abs(valorDe(i) - (lerNumero(ent.valor) || 0)) >= 0.01 && (
                                         <span
                                           className="block text-xs text-amber-700"
-                                          title="O ERP trabalha com 4 casas decimais na quantidade; o valor é o mais próximo possível do digitado"
+                                          title={
+                                            servico
+                                              ? "O valor digitado passa do saldo a faturar deste item"
+                                              : "O ERP trabalha com 4 casas decimais na quantidade; o valor é o mais próximo possível do digitado"
+                                          }
                                         >
-                                          ajustado (qtd. com 4 casas)
+                                          {servico ? "limitado ao saldo" : "ajustado (qtd. com 4 casas)"}
                                         </span>
                                       )}
                                   </>
