@@ -4076,6 +4076,7 @@ export type Database = {
       }
       mat_aprovar_cadastro: {
         Args: {
+          p_aplicacao?: string
           p_classe_tipo: number
           p_descricao: string
           p_id: string

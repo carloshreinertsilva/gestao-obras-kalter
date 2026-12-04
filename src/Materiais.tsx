@@ -542,6 +542,7 @@ function DetalheMaterial({
   const [unidade, setUnidade] = useState("");
   const [obs, setObs] = useState("");
   const [origem, setOrigem] = useState<string>("");
+  const [aplicacao, setAplicacao] = useState("");
   // revisao fiscal
   const [ncm, setNcm] = useState("");
   const [ncmDesc, setNcmDesc] = useState<string | null>(null);
@@ -580,6 +581,7 @@ function DetalheMaterial({
     setUnidade(d.unidade);
     setObs(d.obs_cadastro || "");
     setOrigem(d.origem || "");
+    setAplicacao(d.aplicacao || "");
     setNcm(d.ncm || d.ncm_sugerido || "");
     setTipoItem(d.tipo_item != null ? String(d.tipo_item) : d.status === "fiscal" && d.origem === "servico" ? "9" : "");
     setIpi(d.pct_ipi != null ? String(d.pct_ipi).replace(".", ",") : "");
@@ -785,7 +787,14 @@ function DetalheMaterial({
                 onClick={() =>
                   rpc(
                     "mat_aprovar_cadastro",
-                    { p_descricao: descricao, p_classe_tipo: Number(classe), p_unidade: unidade, p_obs: obs || null, p_origem: origem || null },
+                    {
+                      p_descricao: descricao,
+                      p_classe_tipo: Number(classe),
+                      p_unidade: unidade,
+                      p_obs: obs || null,
+                      p_origem: origem || null,
+                      p_aplicacao: aplicacao, // vazio apaga; nulo manteria a do pedido
+                    },
                     `Solicitação de material ${nSol} aprovada e enviada ao fiscal.`,
                   )
                 }
@@ -877,7 +886,7 @@ function DetalheMaterial({
             {s.nome_cadastro && <Info rotulo="Cadastro" valor={`${s.nome_cadastro} · ${fmtDataHora(s.cadastro_em)}`} />}
             {s.nome_fiscal && <Info rotulo="Fiscal" valor={`${s.nome_fiscal} · ${fmtDataHora(s.fiscal_em)}`} />}
           </div>
-          {s.aplicacao && (
+          {s.aplicacao && !revisandoCadastro && (
             <div>
               <p className="text-xs text-slate-500">Aplicação</p>
               <p className="whitespace-pre-wrap border rounded-lg p-3">{s.aplicacao}</p>
@@ -931,6 +940,10 @@ function DetalheMaterial({
                   <Rotulo>Unidade *</Rotulo>
                   <SelecaoUnidade valor={unidade} onChange={setUnidade} unidades={unidades} />
                 </div>
+              </div>
+              <div>
+                <Rotulo>Aplicação (opcional)</Rotulo>
+                <textarea value={aplicacao} onChange={(e) => setAplicacao(e.target.value)} rows={3} className={entrada} />
               </div>
               <div>
                 <Rotulo>Observação para o fiscal (opcional)</Rotulo>
