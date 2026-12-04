@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  aplicarSc, avisoDataSc, baixaPrevisao, buscarOpcoes, medicaoSc, vencimentoRetencao, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
+  alternarSc, aplicarSc, aplicarScs, avisoDataSc, baixaPrevisao, buscarOpcoes, medicaoSc, vencimentoRetencao, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
   type OpcaoBusca, type ScAberta, situacaoLinha,
 } from "./calculoNfsePortal";
 
@@ -47,12 +47,12 @@ describe("entrada da NFS-e pelo app", () => {
 
   it("formulario inicial usa a sugestao, hoje e o prazo do fornecedor", () => {
     expect(formularioInicial(n, entrada({}), hoje)).toEqual({
-      tipo: 2, nr_solico: null, data_entrada: "2026-12-01", vencimento: "2026-12-11", projeto: "9.100", conta: "3051002018",
+      tipo: 2, nr_solico: null, nr_solicos: [], data_entrada: "2026-12-01", vencimento: "2026-12-11", projeto: "9.100", conta: "3051002018",
       descricao: "MANUTENÇÃO DE REDE", serie: "700", sem_pedido: false, retencoes_conferidas: false, previsao: null, sem_previsao: false,
     });
   });
   it("depois de recusa, volta com o que o fiscal aprovou", () => {
-    const dados = { tipo: 2 as const, nr_solico: null, data_entrada: "2026-11-28", vencimento: "2026-12-05", projeto: "1.100", conta: "3051002040", descricao: "X", serie: "NFS", sem_pedido: true };
+    const dados = { tipo: 2 as const, nr_solico: null, nr_solicos: [], data_entrada: "2026-11-28", vencimento: "2026-12-05", projeto: "1.100", conta: "3051002040", descricao: "X", serie: "NFS", sem_pedido: true };
     expect(formularioInicial(n, entrada({ status: "erro", dados }), hoje)).toMatchObject({
       data_entrada: "2026-11-28", vencimento: "2026-12-05", projeto: "1.100", sem_pedido: true,
     });
@@ -263,5 +263,37 @@ describe("previsao na despesa", () => {
   it("baixa so o valor da nota", () => {
     expect(baixaPrevisao(parc, 7489.6)).toEqual({ baixa: 327.48, resta: 0, desativa: true });
     expect(baixaPrevisao({ ...parc, saldo: "30000.00" }, 1)).toEqual({ baixa: 1, resta: 29999, desativa: false });
+  });
+});
+
+describe("nota com varias SCs (Technorall, pedido 6518)", () => {
+  const n = { chave: "k", numero: "7", emitido_em: "2026-12-01", valor: 17276.03 } as NfseRecebida;
+  const sc = (sc_nr_solico: number, saldo: number, mais: Partial<ScAberta> = {}) => ({
+    sc_nr_solico, pcd_nr_pedido: 6518, sc_cod_mater: 1, material: "Serviços de montagem", projeto: "2095.470", conta: 3051002006,
+    qtd: 1, valor: saldo, saldo, cnd_descricao: "7 DDF", prazo_dias: 7, cnd_parcelas: 1, ...mais,
+  }) as ScAberta;
+  const scs = [sc(25587, 1496.25), sc(25588, 330.75), sc(25589, 850.5), sc(25590, 3071.25), sc(25591, 11527.28)];
+  const e = (lista: ScAberta[], mais = {}) =>
+    ({ chave: "k", status: "pendente", dados: null, sugestao: { scs_abertas: lista, pedidos_abertos: [6518], serie: "NFS", ...mais } }) as unknown as EntradaNfse;
+
+  it("marca todas quando as SCs do pedido somam a nota", () => {
+    const f = formularioInicial(n, e(scs), "2026-12-04");
+    expect(f).toMatchObject({ tipo: 1, nr_solico: 25587, nr_solicos: [25587, 25588, 25589, 25590, 25591], vencimento: "2026-12-08" });
+    expect(validarFormularioNfse(f, n, e(scs), "2026-12-04")).toEqual([]);
+  });
+  it("avisa quanto falta, e recusa retencao e condicoes diferentes", () => {
+    const f = aplicarScs(formularioInicial(n, e(scs), "2026-12-04"), scs.slice(1), n);
+    expect(validarFormularioNfse(f, n, e(scs), "2026-12-04")[0]).toContain("faltam");
+    const todas = aplicarScs(f, scs, n);
+    expect(validarFormularioNfse({ ...todas, retencoes_conferidas: true }, n, e(scs, { retencoes: [{}] }), "2026-12-04")[0]).toContain("retenção");
+    const mistas = [...scs.slice(0, 4), sc(25591, 11527.28, { cnd_descricao: "15 DIAS" })];
+    expect(validarFormularioNfse(todas, n, e(mistas), "2026-12-04")[0]).toContain("condições");
+  });
+  it("clique: SC que cobre a nota substitui; as menores somam", () => {
+    const grande = sc(1, 20000);
+    expect(alternarSc([scs[0]], scs[1], n).map((x) => x.sc_nr_solico)).toEqual([25587, 25588]);
+    expect(alternarSc([scs[0], scs[1]], scs[0], n)).toEqual([scs[1]]);
+    expect(alternarSc([scs[0], scs[1]], grande, n)).toEqual([grande]);
+    expect(alternarSc([grande], scs[0], n)).toEqual([scs[0]]);
   });
 });

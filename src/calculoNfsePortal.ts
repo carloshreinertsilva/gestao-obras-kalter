@@ -1,4 +1,5 @@
 // Regras puras da lista de NFS-e do portal nacional (tela NfsePortalNacional.tsx).
+import { formatarMoeda } from "./utils";
 
 export type SituacaoErpNfse = "lancada" | "sem_financeiro" | "nao_lancada" | "sem_cadastro";
 
@@ -158,6 +159,8 @@ export interface DadosEntradaNfse {
   /** 1 = pelo pedido de compra (SC), 2 = AD de despesa sem pedido */
   tipo: 1 | 2;
   nr_solico: number | null;
+  /** Todas as SCs da nota (uma por projeto); nr_solico e a primeira */
+  nr_solicos: number[];
   data_entrada: string;
   vencimento: string;
   projeto: string;
@@ -213,12 +216,21 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
   // para o app nunca sugerir despesa quando ha pedido. SC marcada: a sugerida pelo robo ou a unica utilizavel.
   const usaveis = (s.scs_abertas || []).filter((sc) => !motivoScIndisponivel(sc, nota));
   const nrSc = d.nr_solico ?? s.sc_sugerida ?? (usaveis.length === 1 ? usaveis[0].sc_nr_solico : null);
-  const tipo: 1 | 2 = d.tipo ? (Number(d.tipo) === 1 ? 1 : 2) : nrSc || usaveis.length ? 1 : 2;
+  // Nota que cobre varias SCs do mesmo pedido (uma por projeto): ja vem com todas marcadas
+  const conjunto = !d.tipo && !nrSc && !usaveis.length ? scsQueSomamNota(s.scs_abertas || [], nota) : [];
+  const tipo: 1 | 2 = d.tipo ? (Number(d.tipo) === 1 ? 1 : 2) : nrSc || usaveis.length || conjunto.length ? 1 : 2;
+  if (conjunto.length)
+    return aplicarScs(
+      { tipo: 1, nr_solico: null, nr_solicos: [], data_entrada: dataEntrada, vencimento: dataEntrada, projeto: "", conta: "", descricao: "",
+        serie: (s.serie || "NFS").toUpperCase().slice(0, 3), sem_pedido: false, retencoes_conferidas: false,
+        previsao: null, sem_previsao: false },
+      conjunto, nota,
+    );
   if (tipo === 1 && nrSc && !d.tipo) {
     const sc = (s.scs_abertas || []).find((x) => x.sc_nr_solico === nrSc);
     if (sc)
       return aplicarSc(
-        { tipo: 1, nr_solico: nrSc, data_entrada: dataEntrada, vencimento: dataEntrada, projeto: "", conta: "", descricao: "",
+        { tipo: 1, nr_solico: nrSc, nr_solicos: [nrSc], data_entrada: dataEntrada, vencimento: dataEntrada, projeto: "", conta: "", descricao: "",
           serie: (s.serie || "NFS").toUpperCase().slice(0, 3), sem_pedido: false, retencoes_conferidas: false,
           previsao: null, sem_previsao: false },
         sc, nota,
@@ -227,6 +239,7 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
   return {
     tipo,
     nr_solico: tipo === 1 ? nrSc : null,
+    nr_solicos: tipo !== 1 ? [] : d.nr_solicos?.length ? d.nr_solicos : nrSc ? [nrSc] : [],
     data_entrada: dataEntrada,
     vencimento: d.vencimento || somarDias(dataEntrada, Math.max(0, prazo)),
     projeto: d.projeto || s.projeto || "",
@@ -242,11 +255,19 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
 
 /** SC escolhida: projeto e conta da SC; vencimento = emissao + prazo da condicao do pedido (nunca antes da entrada). */
 export function aplicarSc(f: DadosEntradaNfse, sc: ScAberta, nota: NfseRecebida): DadosEntradaNfse {
+  return aplicarScs(f, [sc], nota);
+}
+
+/** Uma ou mais SCs escolhidas. Com varias, conta e projeto de cada item sao os da propria SC (o robo rateia). */
+export function aplicarScs(f: DadosEntradaNfse, scs: ScAberta[], nota: NfseRecebida): DadosEntradaNfse {
+  const sc = scs[0];
+  if (!sc) return { ...f, tipo: 1, nr_solico: null, nr_solicos: [] };
   const venc = somarDias(nota.emitido_em, Math.max(0, Number(sc.prazo_dias ?? 0)));
   return {
     ...f,
     tipo: 1,
     nr_solico: sc.sc_nr_solico,
+    nr_solicos: scs.map((x) => x.sc_nr_solico),
     projeto: sc.projeto,
     conta: String(sc.conta),
     descricao: (sc.material || "").toUpperCase(),
@@ -255,12 +276,39 @@ export function aplicarSc(f: DadosEntradaNfse, sc: ScAberta, nota: NfseRecebida)
   };
 }
 
-/** A SC pode ser escolhida? (mesmo valor da nota, quantidade 1, 1 parcela) - motivo quando nao pode. */
-export function motivoScIndisponivel(sc: ScAberta, nota: NfseRecebida): string | null {
-  if (Number(nota.valor) > saldoSc(sc) + 0.01) return "nota maior que o saldo da SC (aditivo ou preço diferente: lançar à mão)";
+const centavos = (v: number) => Math.round(v * 100);
+
+/** Soma do saldo das SCs em R$. */
+export const somaScs = (scs: ScAberta[]) => scs.reduce((t, sc) => t + centavos(saldoSc(sc)), 0) / 100;
+
+/** SCs abertas de um pedido que, somadas, dao exatamente o valor da nota (so quando um unico pedido fecha assim). */
+export function scsQueSomamNota(scs: ScAberta[], nota: NfseRecebida): ScAberta[] {
+  const porPedido = new Map<number, ScAberta[]>();
+  for (const sc of scs) porPedido.set(sc.pcd_nr_pedido, [...(porPedido.get(sc.pcd_nr_pedido) || []), sc]);
+  const fecham = [...porPedido.values()].filter(
+    (g) => g.length > 1 && centavos(somaScs(g)) === centavos(Number(nota.valor)) && g.every((sc) => !motivoScForaDoConjunto(sc)),
+  );
+  return fecham.length === 1 ? fecham[0] : [];
+}
+
+/** Clique numa SC: a que cobre a nota sozinha substitui a escolha; as menores vao somando (ou saem, se ja marcadas). */
+export function alternarSc(marcadas: ScAberta[], sc: ScAberta, nota: NfseRecebida): ScAberta[] {
+  if (marcadas.some((x) => x.sc_nr_solico === sc.sc_nr_solico)) return marcadas.filter((x) => x.sc_nr_solico !== sc.sc_nr_solico);
+  if (!motivoScIndisponivel(sc, nota)) return [sc];
+  return [...marcadas.filter((x) => motivoScIndisponivel(x, nota)), sc].sort((a, b) => a.sc_nr_solico - b.sc_nr_solico);
+}
+
+/** Motivo de a SC nao poder entrar nem junto com outras. */
+export function motivoScForaDoConjunto(sc: ScAberta): string | null {
   if (Number(sc.qtd) !== 1) return "quantidade diferente de 1";
   if (Number(sc.cnd_parcelas || 1) > 1) return "pedido em mais de uma parcela";
   return null;
+}
+
+/** A SC pode ser escolhida sozinha? (saldo cobre a nota, quantidade 1, 1 parcela) - motivo quando nao pode. */
+export function motivoScIndisponivel(sc: ScAberta, nota: NfseRecebida): string | null {
+  if (Number(nota.valor) > saldoSc(sc) + 0.01) return "nota maior que o saldo da SC (marque as outras SCs da nota; se for aditivo ou preço diferente, lance à mão)";
+  return motivoScForaDoConjunto(sc);
 }
 
 /** Mesmas regras da nfse_aprovar (p30/p32), para avisar antes de enviar. Lista vazia = pode aprovar. */
@@ -284,8 +332,17 @@ export function validarFormularioNfse(f: DadosEntradaNfse, nota: NfseRecebida, e
     if (!valida && !f.sem_previsao) erros.push("Escolha a parcela da previsão que a nota paga ou marque que não paga previsão.");
   }
   if (f.tipo === 1) {
-    const sc = (entrada?.sugestao?.scs_abertas || []).find((x) => x.sc_nr_solico === f.nr_solico);
+    const abertas = entrada?.sugestao?.scs_abertas || [];
+    const sc = abertas.find((x) => x.sc_nr_solico === f.nr_solico);
     if (!sc) erros.push("Escolha a SC do pedido.");
+    else if (f.nr_solicos.length > 1) {
+      const marcadas = abertas.filter((x) => f.nr_solicos.includes(x.sc_nr_solico));
+      const falta = (centavos(Number(nota.valor)) - centavos(somaScs(marcadas))) / 100;
+      if (marcadas.length !== f.nr_solicos.length) erros.push("Uma das SCs escolhidas não está mais aberta: marque de novo.");
+      else if (falta !== 0) erros.push(`As SCs marcadas precisam somar o valor da nota (${falta > 0 ? "faltam" : "sobram"} ${formatarMoeda(Math.abs(falta))}).`);
+      if (new Set(marcadas.map((x) => x.cnd_descricao || "")).size > 1) erros.push("As SCs marcadas têm condições de pagamento diferentes: lance à mão.");
+      if ((entrada?.sugestao?.retencoes || []).length > 0) erros.push("Nota com retenção e várias SCs: lance à mão por enquanto.");
+    }
     else {
       const motivo = motivoScIndisponivel(sc, nota);
       if (motivo) erros.push(`A SC ${sc.sc_nr_solico} não pode ser usada: ${motivo}.`);

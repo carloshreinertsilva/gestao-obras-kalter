@@ -10,7 +10,7 @@ import { mensagemErro } from "./erros";
 import { formatarDataSegura, formatarMoeda } from "./utils";
 import { CampoBusca } from "./CampoBusca";
 import {
-  aplicarSc, avisoDataSc, baixaPrevisao, dataErp, formularioInicial, medicaoSc, motivoScIndisponivel, saldoSc, vencimentoRetencao, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
+  alternarSc, aplicarSc, aplicarScs, avisoDataSc, baixaPrevisao, dataErp, formularioInicial, medicaoSc, motivoScForaDoConjunto, motivoScIndisponivel, saldoSc, somaScs, scsQueSomamNota, vencimentoRetencao, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
   type NfseRecebida, type OpcaoBusca,
 } from "./calculoNfsePortal";
 
@@ -80,11 +80,15 @@ export function ModalConferirNfse({
       if (tipo === x.tipo) return x;
       if (tipo === 2) {
         const base = formularioInicial(nota, { ...entrada, sugestao: { ...s, sc_sugerida: null }, dados: null }, hoje);
-        return { ...base, data_entrada: x.data_entrada, serie: x.serie, tipo: 2, nr_solico: null };
+        return { ...base, data_entrada: x.data_entrada, serie: x.serie, tipo: 2, nr_solico: null, nr_solicos: [] };
       }
       const sc = scs.find((c) => c.sc_nr_solico === (x.nr_solico ?? s.sc_sugerida)) || scs.find((c) => !motivoScIndisponivel(c, nota));
-      return sc ? aplicarSc({ ...x, tipo: 1 }, sc, nota) : { ...x, tipo: 1, nr_solico: null };
+      return sc && !motivoScIndisponivel(sc, nota)
+        ? aplicarSc({ ...x, tipo: 1 }, sc, nota)
+        : aplicarScs({ ...x, tipo: 1 }, scsQueSomamNota(scs, nota), nota);
     });
+  const marcadas = scs.filter((c) => f.nr_solicos.includes(c.sc_nr_solico));
+  const varias = f.tipo === 1 && marcadas.length > 1;
   const alterou = JSON.stringify(f) !== JSON.stringify(inicial);
   const set = <K extends keyof DadosEntradaNfse>(k: K, v: DadosEntradaNfse[K]) => setF((x) => ({ ...x, [k]: v }));
   const cc = /^\d+\./.test(f.projeto) ? f.projeto.split(".")[0] : "";
@@ -185,7 +189,7 @@ export function ModalConferirNfse({
           </div>
           <p className="text-xs text-slate-500">
             {f.tipo === 1
-              ? "Baixa a SC no pedido (o pedido sai do fluxo de caixa). Conta e projeto vêm da SC; 1 parcela."
+              ? "Baixa a SC no pedido (o pedido sai do fluxo de caixa). Conta e projeto vêm da SC; 1 parcela. Se a nota cobre várias SCs, marque todas."
               : s.fonte
                 ? `1 parcela. Sugestão: ${s.fonte}.`
                 : "1 parcela. Fornecedor sem entrada anterior: preencha tudo."}
@@ -205,23 +209,25 @@ export function ModalConferirNfse({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {scs.map((sc) => {
-                  const motivo = motivoScIndisponivel(sc, nota);
+                  const motivo = motivoScForaDoConjunto(sc);
+                  const sozinha = !motivoScIndisponivel(sc, nota);
                   const avisoData = motivo ? null : avisoDataSc(sc, nota);
-                  const marcada = f.nr_solico === sc.sc_nr_solico;
+                  const marcada = f.nr_solicos.includes(sc.sc_nr_solico);
+                  const alternar = () => setF((x) => aplicarScs(x, alternarSc(scs.filter((c) => x.nr_solicos.includes(c.sc_nr_solico)), sc, nota), nota));
                   return (
                     <tr
                       key={sc.sc_nr_solico}
                       className={`align-middle ${motivo ? "text-slate-400" : "cursor-pointer hover:bg-slate-50"} ${marcada ? "bg-indigo-50" : ""}`}
-                      onClick={() => !motivo && setF((x) => aplicarSc(x, sc, nota))}
+                      onClick={() => !motivo && alternar()}
                     >
                       <td className="px-3 py-2">
                         <input
-                          type="radio"
-                          name="sc"
+                          type="checkbox"
                           aria-label={`SC ${sc.sc_nr_solico}`}
                           checked={marcada}
                           disabled={Boolean(motivo)}
-                          onChange={() => setF((x) => aplicarSc(x, sc, nota))}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={alternar}
                         />
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap tabular-nums">
@@ -237,7 +243,7 @@ export function ModalConferirNfse({
                           {motivo ? ` · ${motivo}` : ""}
                         </p>
                         {avisoData && <p className="text-xs font-medium text-amber-700">{avisoData}: confira se é desta nota</p>}
-                        {!motivo && marcada && medicaoSc(sc, nota).parcial && (
+                        {!motivo && marcada && sozinha && medicaoSc(sc, nota).parcial && (
                           <p className="text-xs font-medium text-indigo-700">
                             Medição parcial: esta nota baixa {formatarMoeda(Number(nota.valor))}; ficam {formatarMoeda(medicaoSc(sc, nota).restante)} em
                             aberto na SC
@@ -254,6 +260,16 @@ export function ModalConferirNfse({
                   );
                 })}
               </tbody>
+              {marcadas.length > 0 && !(marcadas.length === 1 && !motivoScIndisponivel(marcadas[0], nota)) && (
+                <tfoot className="border-t bg-slate-50 text-xs text-slate-600">
+                  <tr>
+                    <td colSpan={3} className="px-3 py-2">
+                      {marcadas.length} SC(s) marcada(s) · nota de {formatarMoeda(Number(nota.valor))}
+                    </td>
+                    <td className="px-3 py-2 text-right font-semibold whitespace-nowrap tabular-nums">{formatarMoeda(somaScs(marcadas))}</td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         )}
@@ -269,7 +285,10 @@ export function ModalConferirNfse({
             <input type="date" className={campo} value={f.vencimento} min={f.data_entrada}
               onChange={(e) => set("vencimento", e.target.value)} />
           </label>
-          <div className="space-y-1 sm:col-span-2">
+          {varias && (
+            <p className="sm:col-span-2 text-xs text-slate-500">Cada SC entra no próprio projeto e na própria conta contábil.</p>
+          )}
+          <div className={`space-y-1 sm:col-span-2 ${varias ? "hidden" : ""}`}>
             <span className="text-xs font-semibold text-slate-600">Projeto (CC.família)</span>
             {semListas ? (
               <input className={campo} value={f.projeto} placeholder="ex.: 1.100" inputMode="decimal" aria-label="Projeto"
@@ -280,7 +299,7 @@ export function ModalConferirNfse({
             )}
             <span className="text-xs text-slate-500">{cc ? `Centro de custo ${cc}` : "O centro de custo é o número antes do ponto."}</span>
           </div>
-          <div className="space-y-1 sm:col-span-2">
+          <div className={`space-y-1 sm:col-span-2 ${varias ? "hidden" : ""}`}>
             <span className="text-xs font-semibold text-slate-600">Conta contábil</span>
             {semListas ? (
               <input className={campo} value={f.conta} placeholder="ex.: 3051002018" inputMode="numeric" aria-label="Conta contábil"

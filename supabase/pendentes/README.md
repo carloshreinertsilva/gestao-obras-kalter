@@ -91,3 +91,6 @@ Aplicar um por vez, com ensaio em transacao desfeita antes, e regenerar `supabas
   `nf_pedido_correcoes` e funcao `nf_pedido_corrigir_solicitar` (so admin). Robo: `src/corrigir_nf_sem_pedido.py`.
   Aditivo. **APLICADO em 04/12/2026** (migracao `p41_nf_pedido_correcoes`), ensaiado antes em transacao desfeita.
   `supabase/schema` ainda NAO esta com o resultado (regenerar com `src/exportar_schema_app.py`).
+- `p42_nfse_varias_scs.sql` - NFS-e pelo pedido com varias SCs (uma por projeto): `nfse_aprovar` aceita `nr_solicos`. Com uma
+  SC nada muda. Aplicar depois do robo novo (`lancar_nfse_pedido.py`); o antigo recusa a nota. Ensaiado em transacao desfeita
+  em 04/12/2026 com a nota 7 da Technorall. **Aplicada em 04/12/2026.**
