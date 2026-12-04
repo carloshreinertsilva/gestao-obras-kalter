@@ -3688,6 +3688,7 @@ export default function App() {
             status={statusSync}
             recolhido={menuRecolhido}
             mostrarDetalhes={veTudo}
+            podeCorrigir={isAdmin}
           />
           <div
             className={`flex items-center gap-3 mb-2 px-2 ${menuRecolhido ? "md:justify-center md:px-0" : ""}`}

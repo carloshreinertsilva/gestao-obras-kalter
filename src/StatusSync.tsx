@@ -1,4 +1,5 @@
 import type { SyncStatus } from "./types";
+import CorrigirNfPedido from "./CorrigirNfPedido";
 
 // O robo roda de segunda a sexta, das 7h as 19h, a cada 30 min. So avisa "atrasado"
 // dentro da janela util (9h-19h): antes disso a ultima rodada pode ser do dia anterior.
@@ -23,10 +24,12 @@ export default function StatusSync({
   status,
   recolhido,
   mostrarDetalhes,
+  podeCorrigir,
 }: {
   status: SyncStatus | null;
   recolhido: boolean;
   mostrarDetalhes: boolean;
+  podeCorrigir: boolean;
 }) {
   const agora = new Date();
   const fim = status?.terminou_em ? new Date(status.terminou_em) : null;
@@ -71,6 +74,9 @@ export default function StatusSync({
               <li key={i} className="bg-white/10 rounded px-2 py-1.5 leading-snug">
                 <span className="block font-semibold text-white/90">{a.etapa}</span>
                 {a.texto}
+                {podeCorrigir && a.acao?.tipo === "nf_pedido" && (
+                  <CorrigirNfPedido key={`${a.acao.nota}/${a.acao.serie}`} acao={a.acao} />
+                )}
               </li>
             ))}
           </ul>

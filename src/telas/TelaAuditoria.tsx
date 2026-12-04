@@ -55,6 +55,7 @@ const TABELAS: Record<string, string> = {
   exportacao_processos: "Processo de exportação",
   exportacao_config: "Dados do exportador",
   obras_valores_erp: "Valores da obra enviados ao ERP",
+  nf_pedido_correcoes: "Pedido da NF corrigido no ERP",
   // 17/11: mudanca do valor de venda fica so aqui (o historico de obras ignora essas colunas)
   obras_valores_venda: "Valores de venda da obra",
 };

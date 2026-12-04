@@ -351,7 +351,14 @@ export interface SyncStatus {
   terminou_em?: string | null;
   ok: boolean;
   etapas_com_erro: string[];
-  avisos?: { etapa: string; texto: string }[] | null; // 06/11: itens que o robo nao conseguiu processar
+  avisos?: AvisoRobo[] | null; // 06/11: itens que o robo nao conseguiu processar
+}
+
+export interface AvisoRobo {
+  etapa: string;
+  texto: string;
+  /** Correcao que o admin pode pedir pelo proprio aviso (04/12: pedido no cabecalho da NF). */
+  acao?: { tipo: "nf_pedido"; nota: number; serie: string; pedido: number };
 }
 
 export type TipoNotificacao =

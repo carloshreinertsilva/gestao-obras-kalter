@@ -87,3 +87,7 @@ Aplicar um por vez, com ensaio em transacao desfeita antes, e regenerar `supabas
   (`src/sync_nfse_adn.py`): tabela `nfse_recebidas`, so leitura para admin, coordenador, fiscal e financeiro. App: tela
   "NFs de terceiros" > "Recebidas no portal nacional". Aditivo. **APLICADO em 01/12/2026** (migracao `p29_nfse_recebidas`).
   `supabase/schema` ainda NAO esta com o resultado: regenerar com `src/exportar_schema_app.py` numa maquina com o `.env`.
+- `p41_nf_pedido_correcoes.sql` - botao "Corrigir no ERP" no aviso do robo "NF com cabecalho sem pedido": fila
+  `nf_pedido_correcoes` e funcao `nf_pedido_corrigir_solicitar` (so admin). Robo: `src/corrigir_nf_sem_pedido.py`.
+  Aditivo. **APLICADO em 04/12/2026** (migracao `p41_nf_pedido_correcoes`), ensaiado antes em transacao desfeita.
+  `supabase/schema` ainda NAO esta com o resultado (regenerar com `src/exportar_schema_app.py`).
