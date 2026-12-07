@@ -1841,6 +1841,11 @@ export default function App() {
       setTelaAtiva("tarefas");
       return;
     }
+    if (notif.tipo === "ata_rascunho") {
+      setAbaReunioes("nova");
+      setTelaAtiva("reunioes");
+      return;
+    }
     if (notif.tipo === "previsao_aprovacao") {
       setTelaAtiva("solicitacoes_previsao");
       return;

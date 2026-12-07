@@ -2,6 +2,7 @@ import {
   Activity,
   AlertTriangle,
   Bell,
+  Mic,
   BellOff,
   BellRing,
   CheckSquare,
@@ -30,6 +31,7 @@ const iconePorTipo: Record<string, { Icone: any; cor: string }> = {
   faturamento: { Icone: Receipt, cor: "text-blue-700 bg-blue-50" },
   nf_terceiros: { Icone: Receipt, cor: "text-teal-700 bg-teal-50" },
   frete: { Icone: Truck, cor: "text-orange-700 bg-orange-50" },
+  ata_rascunho: { Icone: Mic, cor: "text-violet-700 bg-violet-50" },
   alerta_sistema: { Icone: AlertTriangle, cor: "text-red-700 bg-red-50" },
 };
 

@@ -364,6 +364,7 @@ export interface AvisoRobo {
 export type TipoNotificacao =
   | "tarefa_atribuida"
   | "tarefa_comentario"
+  | "ata_rascunho"
   | "obra_nova"
   | "fase_alterada"
   | "ocorrencia_nova"

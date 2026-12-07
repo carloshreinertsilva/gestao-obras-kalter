@@ -39,6 +39,10 @@ const TAREFA_VAZIA = {
   prioridade: "normal",
 };
 
+// p44: a gravacao deixou alguma sugestao (resumo, ocorrencia ou tarefa)?
+const temItensSugestao = (s: any) =>
+  !!s && (!!s.resumo || (s.ocorrencias || []).length > 0 || (s.tarefas || []).length > 0);
+
 interface Props {
   ativa: boolean;
   usuarioAtual: Usuario | null;
@@ -103,6 +107,12 @@ export default function TelaReunioes({
   const refDescricaoOcorrencia = useRef<HTMLTextAreaElement>(null);
   const refTituloTarefa = useRef<HTMLInputElement>(null);
   const refResponsavelTarefa = useRef<HTMLSelectElement>(null);
+  // p44: o que a gravacao da reuniao sugeriu para a obra aberta (so entra na ata se for adicionado e salvo)
+  const [sugestaoGravacao, setSugestaoGravacao] = useState<{
+    resumo?: string | null;
+    ocorrencias: any[];
+    tarefas: any[];
+  } | null>(null);
   const [ataGerada, setAtaGerada] = useState<string>("");
   const [modalAtaAberto, setModalAtaAberto] = useState<boolean>(false);
   const [obrasNaAtaAtual, setObrasNaAtaAtual] = useState<any[]>([]);
@@ -406,7 +416,8 @@ export default function TelaReunioes({
     }
   };
 
-  const iniciarOuRetomarSessaoAta = async () => {
+  // silencioso: recarga ao voltar para a tela (pega o rascunho que o robo da gravacao gravou nesse meio tempo)
+  const iniciarOuRetomarSessaoAta = async (silencioso = false) => {
     try {
       const { data: sessaoAberta, error: errSessao } = await supabase
         .from("reunioes_sessoes")
@@ -418,13 +429,13 @@ export default function TelaReunioes({
       if (errSessao) throw errSessao;
 
       if (!sessaoAberta) return;
-      if (String(sessaoAberta.data_reuniao).slice(0, 10) === new Date().toLocaleDateString("sv-SE"))
+      if (!silencioso && String(sessaoAberta.data_reuniao).slice(0, 10) === new Date().toLocaleDateString("sv-SE"))
         setAbaReunioes("nova");
 
       const { data: reunioesDaSessao, error: errReunioes } = await supabase
         .from("reunioes")
         .select(
-          `id, id_obra, data_reuniao, resumo_geral, obras(codigo_externo, nome, id_responsavel, usuarios(nome)), ocorrencias(id, tipo, descricao), tarefas(id, titulo, descricao, data_vencimento, id_responsavel, prioridade, usuarios(nome))`,
+          `id, id_obra, data_reuniao, resumo_geral, rascunho_gravacao, sugestao_gravacao, obras(codigo_externo, nome, id_responsavel, usuarios(nome)), ocorrencias(id, tipo, descricao), tarefas(id, titulo, descricao, data_vencimento, id_responsavel, prioridade, usuarios(nome))`,
         )
         .eq("id_sessao", sessaoAberta.id);
       if (errReunioes) throw errReunioes;
@@ -448,6 +459,8 @@ export default function TelaReunioes({
           ? `${r.obras.codigo_externo} - ${r.obras.nome}`
           : "Obra Não Identificada",
         resumo: r.resumo_geral,
+        rascunho_gravacao: !!r.rascunho_gravacao,
+        tem_sugestao: temItensSugestao(r.sugestao_gravacao),
         ocorrencias: r.ocorrencias || [],
         tarefas: (r.tarefas || []).map((t: any) => ({
           ...t,
@@ -461,8 +474,10 @@ export default function TelaReunioes({
         data_reuniao: sessaoAberta.data_reuniao,
       }));
       setObrasNaAtaAtual(obrasRecuperadas);
-      onAviso(
-        `Retomando ata em andamento (${obrasRecuperadas.length} obra(s) já registrada(s)).`,
+      const emRascunho = obrasRecuperadas.filter((o: any) => o.rascunho_gravacao).length;
+      if (!silencioso || emRascunho > 0) onAviso(
+        `Retomando ata em andamento (${obrasRecuperadas.length} obra(s) já registrada(s)).` +
+          (emRascunho > 0 ? ` ${emRascunho} vieram da gravação e aguardam sua revisão.` : ""),
       );
     } catch (error) {
       falhaAoCarregar("a reunião", error);
@@ -523,6 +538,7 @@ export default function TelaReunioes({
     setNovaOcorrencia({ tipo: "avanco", descricao: "" });
     setNovaTarefa(TAREFA_VAZIA);
     setAtaEmEdicao(null);
+    setSugestaoGravacao(null);
     setContextoObraAta(null);
     setErrosCampos({});
   };
@@ -678,6 +694,8 @@ export default function TelaReunioes({
         data_reuniao: salva.data_reuniao,
         nome_obra: nomeObra,
         resumo: salva.resumo_geral,
+        rascunho_gravacao: false,
+        tem_sugestao: false,
         ocorrencias: salva.ocorrencias || [],
         tarefas: salva.tarefas || [],
       };
@@ -777,8 +795,16 @@ export default function TelaReunioes({
         versao: ata.versao,
         nomeObra: registro.nome_obra,
       });
+      const sug = ata.sugestao_gravacao;
+      setSugestaoGravacao(
+        temItensSugestao(sug)
+          ? { resumo: sug.resumo || null, ocorrencias: sug.ocorrencias || [], tarefas: sug.tarefas || [] }
+          : null,
+      );
       onAviso(
-        "Obra aberta para edição. A versão gravada continua valendo até você salvar.",
+        ata.rascunho_gravacao
+          ? "Rascunho da gravação aberto. Confira o resumo, adicione as sugestões que valem e salve."
+          : "Obra aberta para edição. A versão gravada continua valendo até você salvar.",
       );
     } catch (error: any) {
       onAviso("Não foi possível abrir a obra para edição: " + mensagemErro(error), "erro");
@@ -880,6 +906,21 @@ export default function TelaReunioes({
         return;
       descartarRascunho(chaveRascunhoAtual);
       limparFormularioObra();
+    }
+    const semRevisar = obrasNaAtaAtual.filter((ob: any) => ob.rascunho_gravacao || ob.tem_sugestao);
+    if (semRevisar.length > 0) {
+      if (
+        !(await confirmar({
+          titulo: `${semRevisar.length} obra(s) da gravação ainda sem revisão`,
+          texto:
+            semRevisar.map((ob: any) => ob.nome_obra).join("; ") +
+            ". Os rascunhos entram na ata só com o resumo; as ocorrências e tarefas sugeridas ficam de fora.",
+          rotuloConfirmar: "Fechar a ata assim mesmo",
+          rotuloCancelar: "Voltar e revisar",
+          perigo: true,
+        }))
+      )
+        return;
     }
     const dataHj = formatarDataSegura(reuniaoForm.data_reuniao);
     let textoAta = `ATA DE REUNIÃO DE OBRAS - KALTER\nData: ${dataHj}\n\n`;
@@ -1109,13 +1150,10 @@ export default function TelaReunioes({
   };
 
   useEffect(() => {
-    if (
-      ativa &&
-      usuarioAtual &&
-      !idSessaoAtaAtual &&
-      obrasNaAtaAtual.length === 0
-    )
-      iniciarOuRetomarSessaoAta();
+    if (!ativa || !usuarioAtual) return;
+    if (!idSessaoAtaAtual && obrasNaAtaAtual.length === 0) iniciarOuRetomarSessaoAta();
+    // ja tinha sessao: relê sem mexer no que esta sendo digitado
+    else if (!ataEmEdicao && !formularioTemConteudo()) iniciarOuRetomarSessaoAta(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ativa, usuarioAtual]);
 
@@ -1321,6 +1359,153 @@ export default function TelaReunioes({
                 </button>
               </div>
             )}
+            {ataEmEdicao && sugestaoGravacao && (
+              <div className="mt-4 w-full rounded-lg border border-violet-200 bg-violet-50/60 p-3 text-sm text-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <span className="flex items-center gap-2 font-bold text-violet-900">
+                    <Mic size={16} /> Sugestões da gravação
+                  </span>
+                  <span className="text-xs text-slate-600">
+                    Só entram na ata o que você adicionar e salvar. Ao salvar, as que sobrarem são descartadas.
+                  </span>
+                </div>
+                {sugestaoGravacao.resumo && (
+                  <div className="mb-2 flex flex-wrap items-start justify-between gap-2 bg-white rounded-lg border border-violet-100 p-2">
+                    <p className="flex-1 min-w-0 whitespace-pre-wrap">
+                      <span className="text-xs font-bold text-slate-500 mr-1">Resumo:</span>
+                      {sugestaoGravacao.resumo}
+                    </p>
+                    <button
+                      onClick={() => {
+                        const atual = String(reuniaoForm.resumo_geral || "").trim();
+                        setReuniaoForm({
+                          ...reuniaoForm,
+                          resumo_geral: atual ? `${atual}\n${sugestaoGravacao.resumo}` : sugestaoGravacao.resumo,
+                        });
+                        setSugestaoGravacao({ ...sugestaoGravacao, resumo: null });
+                      }}
+                      className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100 shrink-0"
+                    >
+                      Acrescentar ao resumo
+                    </button>
+                  </div>
+                )}
+                {sugestaoGravacao.ocorrencias.length > 0 && (
+                  <div className="mb-2">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-xs font-bold text-slate-500">Ocorrências</span>
+                      {sugestaoGravacao.ocorrencias.length > 1 && (
+                        <button
+                          onClick={() => {
+                            setListaOcorrencias([...listaOcorrencias, ...sugestaoGravacao.ocorrencias]);
+                            setSugestaoGravacao({ ...sugestaoGravacao, ocorrencias: [] });
+                          }}
+                          className="text-xs font-bold text-violet-800 hover:underline"
+                        >
+                          Adicionar todas
+                        </button>
+                      )}
+                    </div>
+                    {sugestaoGravacao.ocorrencias.map((oc: any, i: number) => (
+                      <div key={i} className="flex flex-wrap items-start justify-between gap-2 bg-white rounded-lg border border-violet-100 p-2 mb-1">
+                        <p className="flex-1 min-w-0">
+                          <span className="text-xs font-bold uppercase text-slate-500 mr-1">{labelOcorrencia(oc.tipo)}:</span>
+                          {oc.descricao}
+                        </p>
+                        <div className="flex gap-1 shrink-0">
+                          <button
+                            onClick={() => {
+                              setListaOcorrencias([...listaOcorrencias, { tipo: oc.tipo, descricao: oc.descricao }]);
+                              setSugestaoGravacao({
+                                ...sugestaoGravacao,
+                                ocorrencias: sugestaoGravacao.ocorrencias.filter((_: any, j: number) => j !== i),
+                              });
+                            }}
+                            className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100"
+                          >
+                            Adicionar
+                          </button>
+                          <button
+                            onClick={() =>
+                              setSugestaoGravacao({
+                                ...sugestaoGravacao,
+                                ocorrencias: sugestaoGravacao.ocorrencias.filter((_: any, j: number) => j !== i),
+                              })
+                            }
+                            className="text-xs px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                            title="Descartar a sugestão"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {sugestaoGravacao.tarefas.length > 0 && (
+                  <div>
+                    <span className="text-xs font-bold text-slate-500 block mb-1">
+                      Tarefas (vão para o formulário de tarefa: confira responsável e prazo antes de adicionar)
+                    </span>
+                    {sugestaoGravacao.tarefas.map((t: any, i: number) => {
+                      const resp = listaUsuarios.find((u: any) => u.id === t.id_responsavel);
+                      return (
+                        <div key={i} className="flex flex-wrap items-start justify-between gap-2 bg-white rounded-lg border border-violet-100 p-2 mb-1">
+                          <p className="flex-1 min-w-0">
+                            <span className="font-semibold">{t.titulo}</span>
+                            <span className="text-xs text-slate-500">
+                              {" "}· {resp ? resp.nome : "sem responsável"}
+                              {t.data_vencimento ? ` · ${formatarDataSegura(t.data_vencimento)}` : " · sem prazo"}
+                              {t.prioridade && t.prioridade !== "normal" ? ` · ${t.prioridade}` : ""}
+                            </span>
+                            {t.descricao && <span className="block text-xs text-slate-600">{t.descricao}</span>}
+                          </p>
+                          <div className="flex gap-1 shrink-0">
+                            <button
+                              onClick={() => {
+                                setNovaTarefa({
+                                  ...TAREFA_VAZIA,
+                                  titulo: t.titulo || "",
+                                  descricao: t.descricao || "",
+                                  data_vencimento: t.data_vencimento || "",
+                                  id_responsavel: resp ? t.id_responsavel : "",
+                                  prioridade: t.prioridade || "normal",
+                                });
+                                setSugestaoGravacao({
+                                  ...sugestaoGravacao,
+                                  tarefas: sugestaoGravacao.tarefas.filter((_: any, j: number) => j !== i),
+                                });
+                                setTimeout(() => refTituloTarefa.current?.focus(), 0);
+                              }}
+                              className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100"
+                            >
+                              Usar
+                            </button>
+                            <button
+                              onClick={() =>
+                                setSugestaoGravacao({
+                                  ...sugestaoGravacao,
+                                  tarefas: sugestaoGravacao.tarefas.filter((_: any, j: number) => j !== i),
+                                })
+                              }
+                              className="text-xs px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                              title="Descartar a sugestão"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {!sugestaoGravacao.resumo &&
+                  sugestaoGravacao.ocorrencias.length === 0 &&
+                  sugestaoGravacao.tarefas.length === 0 && (
+                    <p className="text-xs text-slate-600">Todas as sugestões foram usadas ou descartadas. Salve a obra para concluir.</p>
+                  )}
+              </div>
+            )}
             {avisoRascunho && avisoRascunho.chave === chaveRascunhoAtual && (() => {
               const quando = formatarMomentoRascunho(avisoRascunho.rascunho.salvoEm);
               const perguntando = avisoRascunho.tipo === "perguntar";
@@ -1401,15 +1586,28 @@ export default function TelaReunioes({
                 {obrasNaAtaAtual.map((ob, idx) => (
                   <span
                     key={idx}
-                    className="bg-green-100 text-green-700 text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 max-w-full truncate shadow-sm border border-green-200"
-                    title={`Gestor: ${ob.nome_gestor}`}
+                    className={`text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 max-w-full truncate shadow-sm border ${ob.rascunho_gravacao ? "bg-violet-50 text-violet-800 border-violet-300" : "bg-green-100 text-green-700 border-green-200"}`}
+                    title={
+                      ob.rascunho_gravacao
+                        ? `Rascunho da gravação: abra para revisar e salvar. Gestor: ${ob.nome_gestor}`
+                        : `Gestor: ${ob.nome_gestor}`
+                    }
                   >
-                    <CheckCheck size={14} /> {ob.nome_gestor} · {ob.nome_obra}
+                    {ob.rascunho_gravacao ? <Mic size={14} /> : <CheckCheck size={14} />} {ob.nome_gestor} · {ob.nome_obra}
+                    {ob.rascunho_gravacao ? (
+                      <span className="ml-1 font-semibold text-[10px] uppercase tracking-wide bg-violet-200 text-violet-900 rounded px-1.5 py-0.5">
+                        Rascunho da gravação
+                      </span>
+                    ) : ob.tem_sugestao ? (
+                      <span className="ml-1 font-semibold text-[10px] uppercase tracking-wide bg-violet-100 text-violet-800 rounded px-1.5 py-0.5">
+                        Sugestões da gravação
+                      </span>
+                    ) : null}
                     <button
                       onClick={() => editarRegistroAta(ob)}
                       disabled={carregando || ataEmEdicao?.idReuniao === ob.id_reuniao}
-                      className="ml-2 hover:bg-green-200 hover:text-green-900 bg-green-100 rounded-full p-1 transition-colors disabled:opacity-50"
-                      title={ataEmEdicao?.idReuniao === ob.id_reuniao ? "Em edição" : "Reabrir para Edição"}
+                      className={`ml-2 rounded-full p-1 transition-colors disabled:opacity-50 ${ob.rascunho_gravacao ? "bg-violet-100 hover:bg-violet-200" : "hover:bg-green-200 hover:text-green-900 bg-green-100"}`}
+                      title={ataEmEdicao?.idReuniao === ob.id_reuniao ? "Em edição" : ob.rascunho_gravacao ? "Revisar" : "Reabrir para Edição"}
                     >
                       <Edit2 size={12} />
                     </button>
