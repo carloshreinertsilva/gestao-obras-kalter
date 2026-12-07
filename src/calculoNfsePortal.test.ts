@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  alternarSc, aplicarSc, aplicarScs, avisoDataSc, baixaPrevisao, buscarOpcoes, medicaoSc, vencimentoRetencao, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
+  alternarSc, avisoNenhumaScUsavel, aplicarSc, aplicarScs, avisoDataSc, baixaPrevisao, buscarOpcoes, medicaoSc, vencimentoRetencao, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
   type OpcaoBusca, type ScAberta, situacaoLinha,
 } from "./calculoNfsePortal";
 
@@ -295,5 +295,18 @@ describe("nota com varias SCs (Technorall, pedido 6518)", () => {
     expect(alternarSc([scs[0], scs[1]], scs[0], n)).toEqual([scs[1]]);
     expect(alternarSc([scs[0], scs[1]], grande, n)).toEqual([grande]);
     expect(alternarSc([grande], scs[0], n)).toEqual([scs[0]]);
+  });
+});
+
+describe("avisoNenhumaScUsavel", () => {
+  const sc = (p: Partial<ScAberta>): ScAberta => ({
+    sc_nr_solico: 24793, pcd_nr_pedido: 6286, sc_cod_mater: 11356, material: "ADESIVO TUBULACAO", projeto: "2231.250",
+    conta: 1010645005, qtd: 1, valor: 9.5, cnd_descricao: "28 DIAS", prazo_dias: 28, cnd_parcelas: 1, ...p,
+  });
+  it("avisa quando nenhuma SC pode ser marcada e cala quando alguma pode", () => {
+    expect(avisoNenhumaScUsavel([])).toBeNull();
+    expect(avisoNenhumaScUsavel([sc({ qtd: 19 }), sc({ qtd: 38 })])).toMatch(/Nenhuma SC.*quantidade diferente de 1.*à mão/);
+    expect(avisoNenhumaScUsavel([sc({ qtd: 19 }), sc({})])).toBeNull();
+    expect(avisoNenhumaScUsavel([sc({ cnd_parcelas: 3 })])).toMatch(/1 parcela/);
   });
 });

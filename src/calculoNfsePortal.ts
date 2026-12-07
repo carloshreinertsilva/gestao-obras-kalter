@@ -305,6 +305,19 @@ export function motivoScForaDoConjunto(sc: ScAberta): string | null {
   return null;
 }
 
+/** Nenhuma SC aberta do fornecedor pode ser marcada: aviso para lancar a mao (null se alguma pode, ou se nao ha SC). */
+export function avisoNenhumaScUsavel(scs: ScAberta[]): string | null {
+  if (scs.length === 0) return null;
+  const motivos = scs.map(motivoScForaDoConjunto);
+  if (motivos.some((m) => !m)) return null;
+  const unicos = [...new Set(motivos as string[])];
+  const porque = unicos.includes("quantidade diferente de 1")
+    ? "o app só lança SC de serviço com quantidade 1"
+    : "o app só lança pedido de 1 parcela";
+  const outro = unicos.length > 1 ? " e pedido de 1 parcela" : "";
+  return `Nenhuma SC deste fornecedor entra pelo app (${unicos.join("; ")}): ${porque}${outro}. Lance esta nota à mão no ERP (PR01217), pelo pedido.`;
+}
+
 /** A SC pode ser escolhida sozinha? (saldo cobre a nota, quantidade 1, 1 parcela) - motivo quando nao pode. */
 export function motivoScIndisponivel(sc: ScAberta, nota: NfseRecebida): string | null {
   if (Number(nota.valor) > saldoSc(sc) + 0.01) return "nota maior que o saldo da SC (marque as outras SCs da nota; se for aditivo ou preço diferente, lance à mão)";

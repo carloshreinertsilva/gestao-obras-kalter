@@ -10,7 +10,7 @@ import { mensagemErro } from "./erros";
 import { formatarDataSegura, formatarMoeda } from "./utils";
 import { CampoBusca } from "./CampoBusca";
 import {
-  alternarSc, aplicarSc, aplicarScs, avisoDataSc, baixaPrevisao, dataErp, formularioInicial, medicaoSc, motivoScForaDoConjunto, motivoScIndisponivel, saldoSc, somaScs, scsQueSomamNota, vencimentoRetencao, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
+  alternarSc, avisoNenhumaScUsavel, aplicarSc, aplicarScs, avisoDataSc, baixaPrevisao, dataErp, formularioInicial, medicaoSc, motivoScForaDoConjunto, motivoScIndisponivel, saldoSc, somaScs, scsQueSomamNota, vencimentoRetencao, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
   type NfseRecebida, type OpcaoBusca,
 } from "./calculoNfsePortal";
 
@@ -168,7 +168,7 @@ export function ModalConferirNfse({
           <p className="text-xs font-semibold text-slate-600">Como lançar</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Como lançar">
             {([
-              [1, "Pelo pedido de compra", scs.length ? `${scs.length} SC(s) aberta(s) deste fornecedor` : "Fornecedor sem SC aberta", !scs.length],
+              [1, "Pelo pedido de compra", !scs.length ? "Fornecedor sem SC aberta" : avisoNenhumaScUsavel(scs) ? `${scs.length} SC(s) aberta(s), nenhuma entra pelo app` : `${scs.length} SC(s) aberta(s) deste fornecedor`, !scs.length],
               [2, "Despesa sem pedido", "AD de despesa, com projeto, conta e descrição", false],
             ] as [1 | 2, string, string, boolean][]).map(([tipo, titulo, texto, desabilitado]) => (
               <button
@@ -195,6 +195,12 @@ export function ModalConferirNfse({
                 : "1 parcela. Fornecedor sem entrada anterior: preencha tudo."}
           </p>
         </div>
+
+        {f.tipo === 1 && avisoNenhumaScUsavel(scs) && (
+          <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            {avisoNenhumaScUsavel(scs)}
+          </div>
+        )}
 
         {f.tipo === 1 && (
           <div className="rounded-lg border overflow-hidden">
