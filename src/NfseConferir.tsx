@@ -1,6 +1,6 @@
 // "Conferir e lançar" uma NFS-e do portal nacional no ERP (p30 nfse_entradas; robo lancar_nfse_erp.py, 01/12/2026).
 // O fiscal confere a sugestao (ultima entrada do fornecedor), informa data de entrada, vencimento, projeto, conta e
-// descricao e aprova; o robo revalida no ERP e lanca a AD de despesa. Fase 1: sem retencao, 1 parcela, 1 projeto.
+// descricao e aprova; o robo revalida no ERP e lanca a AD. Pagamento em 1 parcela, varias parcelas ou livre de debito (p45).
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Modal } from "./Modal";
@@ -10,8 +10,10 @@ import { mensagemErro } from "./erros";
 import { formatarDataSegura, formatarMoeda } from "./utils";
 import { CampoBusca } from "./CampoBusca";
 import {
-  alternarSc, avisoNenhumaScUsavel, aplicarSc, aplicarScs, avisoDataSc, baixaPrevisao, dataErp, formularioInicial, medicaoSc, motivoScForaDoConjunto, motivoScIndisponivel, saldoSc, somaScs, scsQueSomamNota, vencimentoRetencao, validarFormularioNfse, type DadosEntradaNfse, type EntradaNfse,
-  type NfseRecebida, type OpcaoBusca,
+  alternarSc, avisoNenhumaScUsavel, aplicarSc, aplicarScs, avisoDataSc, baixaPrevisao, dadosParaEnvio, dataErp, formularioInicial, lerValor, liquidoNfse, medicaoSc,
+  motivoScForaDoConjunto, motivoScIndisponivel, parcelasSugeridas, saldoSc, somaScs, scsQueSomamNota, vencimentoRetencao, validarFormularioNfse,
+  MAX_PARCELAS_NFSE, PAGAMENTO_UNICA, type DadosEntradaNfse, type EntradaNfse, type ModoPagamentoNfse, type NfseRecebida, type OpcaoBusca,
+  type ParcelaPagamentoNfse,
 } from "./calculoNfsePortal";
 
 const hojeLocal = () => {
@@ -75,6 +77,7 @@ export function ModalConferirNfse({
   const s = entrada.sugestao || {};
   const pedidos = s.pedidos_abertos || [];
   const scs = s.scs_abertas || [];
+  const liquido = liquidoNfse(nota, entrada);
   const escolherTipo = (tipo: 1 | 2) =>
     setF((x) => {
       if (tipo === x.tipo) return x;
@@ -84,13 +87,32 @@ export function ModalConferirNfse({
       }
       const sc = scs.find((c) => c.sc_nr_solico === (x.nr_solico ?? s.sc_sugerida)) || scs.find((c) => !motivoScIndisponivel(c, nota));
       return sc && !motivoScIndisponivel(sc, nota)
-        ? aplicarSc({ ...x, tipo: 1 }, sc, nota)
-        : aplicarScs({ ...x, tipo: 1 }, scsQueSomamNota(scs, nota), nota);
+        ? aplicarSc({ ...x, tipo: 1 }, sc, nota, liquido)
+        : aplicarScs({ ...x, tipo: 1 }, scsQueSomamNota(scs, nota), nota, liquido);
     });
   const marcadas = scs.filter((c) => f.nr_solicos.includes(c.sc_nr_solico));
   const varias = f.tipo === 1 && marcadas.length > 1;
   const alterou = JSON.stringify(f) !== JSON.stringify(inicial);
   const set = <K extends keyof DadosEntradaNfse>(k: K, v: DadosEntradaNfse[K]) => setF((x) => ({ ...x, [k]: v }));
+  const scPagamento = f.tipo === 1 ? scs.find((c) => c.sc_nr_solico === f.nr_solico) : undefined;
+  const parcelasPedido = Number(scPagamento?.cnd_parcelas || 1);
+  /** Sugestao de n parcelas: as da condicao do pedido (se tem n parcelas) ou iguais a cada 30 dias a partir do vencimento. */
+  const sugerir = (x: DadosEntradaNfse, n: number): ParcelaPagamentoNfse[] =>
+    scPagamento && Number(scPagamento.cnd_parcelas) === n
+      ? parcelasSugeridas(n, liquido, x.data_entrada, { base: nota.emitido_em, dias: scPagamento.cnd_dias, pcts: scPagamento.cnd_pcts })
+      : parcelasSugeridas(n, liquido, x.data_entrada, { base: x.vencimento || x.data_entrada });
+  const escolherModo = (modo: ModoPagamentoNfse) =>
+    setF((x) => {
+      if (x.pagamento.modo === modo) return x;
+      if (modo === "unica") return { ...x, pagamento: PAGAMENTO_UNICA };
+      if (modo === "livre") return { ...x, pagamento: { modo, parcelas: [], motivo: x.pagamento.motivo } };
+      return { ...x, pagamento: { modo, motivo: "", parcelas: sugerir(x, Math.max(2, parcelasPedido)) } };
+    });
+  const mudarQtdParcelas = (n: number) =>
+    setF((x) => ({ ...x, pagamento: { ...x.pagamento, parcelas: sugerir(x, Math.min(MAX_PARCELAS_NFSE, Math.max(2, n))) } }));
+  const mudarParcela = (i: number, campo: keyof ParcelaPagamentoNfse, v: string) =>
+    setF((x) => ({ ...x, pagamento: { ...x.pagamento, parcelas: x.pagamento.parcelas.map((q, k) => (k === i ? { ...q, [campo]: v } : q)) } }));
+  const somaParcelas = f.pagamento.parcelas.reduce((t, q) => t + (lerValor(q.valor) > 0 ? Math.round(lerValor(q.valor) * 100) : 0), 0) / 100;
   const cc = /^\d+\./.test(f.projeto) ? f.projeto.split(".")[0] : "";
   const [listas, setListas] = useState<{ contas: OpcaoBusca[]; projetos: OpcaoBusca[] } | null>(null);
   const [semListas, setSemListas] = useState(false);
@@ -110,7 +132,7 @@ export function ModalConferirNfse({
     setEnviando(true);
     const { error } = await supabase.rpc("nfse_aprovar" as never, {
       p_chave: nota.chave,
-      p_dados: { ...f, nr_documento: s.nr_documento ?? undefined },
+      p_dados: { ...dadosParaEnvio(f), nr_documento: s.nr_documento ?? undefined },
     } as never);
     setEnviando(false);
     if (error) {
@@ -189,10 +211,10 @@ export function ModalConferirNfse({
           </div>
           <p className="text-xs text-slate-500">
             {f.tipo === 1
-              ? "Baixa a SC no pedido (o pedido sai do fluxo de caixa). Conta e projeto vêm da SC; 1 parcela. Se a nota cobre várias SCs, marque todas."
+              ? "Baixa a SC no pedido (o pedido sai do fluxo de caixa). Conta e projeto vêm da SC. Se a nota cobre várias SCs, marque todas."
               : s.fonte
-                ? `1 parcela. Sugestão: ${s.fonte}.`
-                : "1 parcela. Fornecedor sem entrada anterior: preencha tudo."}
+                ? `Sugestão: ${s.fonte}.`
+                : "Fornecedor sem entrada anterior: preencha tudo."}
           </p>
         </div>
 
@@ -219,7 +241,8 @@ export function ModalConferirNfse({
                   const sozinha = !motivoScIndisponivel(sc, nota);
                   const avisoData = motivo ? null : avisoDataSc(sc, nota);
                   const marcada = f.nr_solicos.includes(sc.sc_nr_solico);
-                  const alternar = () => setF((x) => aplicarScs(x, alternarSc(scs.filter((c) => x.nr_solicos.includes(c.sc_nr_solico)), sc, nota), nota));
+                  const alternar = () =>
+                    setF((x) => aplicarScs(x, alternarSc(scs.filter((c) => x.nr_solicos.includes(c.sc_nr_solico)), sc, nota), nota, liquido));
                   return (
                     <tr
                       key={sc.sc_nr_solico}
@@ -286,11 +309,18 @@ export function ModalConferirNfse({
             <input type="date" className={campo} value={f.data_entrada} min={nota.emitido_em} max={hoje}
               onChange={(e) => set("data_entrada", e.target.value)} />
           </label>
-          <label className="space-y-1">
-            <span className="text-xs font-semibold text-slate-600">Vencimento</span>
-            <input type="date" className={campo} value={f.vencimento} min={f.data_entrada}
-              onChange={(e) => set("vencimento", e.target.value)} />
-          </label>
+          {f.pagamento.modo === "unica" ? (
+            <label className="space-y-1">
+              <span className="text-xs font-semibold text-slate-600">Vencimento</span>
+              <input type="date" className={campo} value={f.vencimento} min={f.data_entrada}
+                onChange={(e) => set("vencimento", e.target.value)} />
+            </label>
+          ) : (
+            <div className="space-y-1">
+              <span className="text-xs font-semibold text-slate-600">Vencimento</span>
+              <p className="py-1.5 text-slate-500">{f.pagamento.modo === "livre" ? "Sem título a pagar" : "Nas parcelas, abaixo"}</p>
+            </div>
+          )}
           {varias && (
             <p className="sm:col-span-2 text-xs text-slate-500">Cada SC entra no próprio projeto e na própria conta contábil.</p>
           )}
@@ -391,6 +421,92 @@ export function ModalConferirNfse({
             </span>
           </label>
         )}
+
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-slate-600">Pagamento</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Pagamento">
+            {([
+              ["unica", "Uma parcela", parcelasPedido > 1 ? `O pedido paga em ${parcelasPedido} parcelas` : "Um título no vencimento acima"],
+              ["parcelas", "Várias parcelas", `Divide o líquido de ${formatarMoeda(liquido)}`],
+              ["livre", "Livre de débito", "Nota já paga (ex.: fatura do cartão): não gera contas a pagar"],
+            ] as [ModoPagamentoNfse, string, string][]).map(([modo, titulo, texto]) => (
+              <button
+                key={modo}
+                type="button"
+                role="radio"
+                aria-checked={f.pagamento.modo === modo}
+                onClick={() => escolherModo(modo)}
+                className={`rounded-lg border px-3 py-2 text-left transition ${
+                  f.pagamento.modo === modo ? "border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500" : "border-slate-300 bg-white hover:bg-slate-50"
+                }`}
+              >
+                <span className="block font-semibold text-slate-800">{titulo}</span>
+                <span className="block text-xs text-slate-500">{texto}</span>
+              </button>
+            ))}
+          </div>
+
+          {f.pagamento.modo === "parcelas" && (
+            <div className="rounded-lg border p-3 space-y-2">
+              <label className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-600">Quantidade de parcelas</span>
+                <select className="border rounded-lg px-2 py-1 bg-white" value={f.pagamento.parcelas.length}
+                  onChange={(e) => mudarQtdParcelas(Number(e.target.value))}>
+                  {Array.from({ length: MAX_PARCELAS_NFSE - 1 }, (_, i) => i + 2).map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+                {scPagamento?.cnd_descricao && parcelasPedido > 1 && (
+                  <span className="text-xs text-slate-500">Condição do pedido: {scPagamento.cnd_descricao}</span>
+                )}
+              </label>
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="py-1 pr-2 w-10">Nº</th>
+                    <th className="py-1 pr-2">Vencimento</th>
+                    <th className="py-1 text-right">Valor (R$)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {f.pagamento.parcelas.map((q, i) => (
+                    <tr key={i}>
+                      <td className="py-1 pr-2 tabular-nums text-slate-500">{i + 1}</td>
+                      <td className="py-1 pr-2">
+                        <input type="date" className={campo} value={q.vencimento} min={f.data_entrada} aria-label={`Vencimento da parcela ${i + 1}`}
+                          onChange={(e) => mudarParcela(i, "vencimento", e.target.value)} />
+                      </td>
+                      <td className="py-1">
+                        <input className={`${campo} text-right tabular-nums`} inputMode="decimal" value={q.valor} aria-label={`Valor da parcela ${i + 1}`}
+                          onChange={(e) => mudarParcela(i, "valor", e.target.value)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="text-xs">
+                    <td colSpan={2} className="pt-2 text-slate-600">
+                      Soma das parcelas · líquido {formatarMoeda(liquido)}
+                      {(s.retencoes || []).length ? " (nota menos retenções)" : ""}
+                    </td>
+                    <td className={`pt-2 text-right font-semibold tabular-nums ${Math.round(somaParcelas * 100) === Math.round(liquido * 100) ? "text-emerald-700" : "text-red-700"}`}>
+                      {formatarMoeda(somaParcelas)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+
+          {f.pagamento.modo === "livre" && (
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-slate-600">Motivo (fica registrado na aprovação)</span>
+              <input className={campo} maxLength={200} value={f.pagamento.motivo} placeholder="ex.: paga na fatura do cartão de outubro"
+                onChange={(e) => setF((x) => ({ ...x, pagamento: { ...x.pagamento, motivo: e.target.value } }))} />
+              <span className="text-xs text-slate-500">A AD entra sem parcelas no contas a pagar (condição livre de débito).</span>
+            </label>
+          )}
+        </div>
 
         {(s.retencoes || []).length > 0 && (
           <div className="space-y-2">

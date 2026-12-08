@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  dadosParaEnvio, dividirLiquido, lerValor, liquidoNfse, pagamentoDosDados, parcelasSugeridas,
   alternarSc, avisoNenhumaScUsavel, aplicarSc, aplicarScs, avisoDataSc, baixaPrevisao, buscarOpcoes, medicaoSc, vencimentoRetencao, filtrarNfse, formularioInicial, motivoScIndisponivel, podeConferirNfse, validarFormularioNfse, type EntradaNfse, type NfseRecebida,
   type OpcaoBusca, type ScAberta, situacaoLinha,
 } from "./calculoNfsePortal";
@@ -49,6 +50,7 @@ describe("entrada da NFS-e pelo app", () => {
     expect(formularioInicial(n, entrada({}), hoje)).toEqual({
       tipo: 2, nr_solico: null, nr_solicos: [], data_entrada: "2026-12-01", vencimento: "2026-12-11", projeto: "9.100", conta: "3051002018",
       descricao: "MANUTENÇÃO DE REDE", serie: "700", sem_pedido: false, retencoes_conferidas: false, previsao: null, sem_previsao: false,
+      pagamento: { modo: "unica", parcelas: [], motivo: "" },
     });
   });
   it("depois de recusa, volta com o que o fiscal aprovou", () => {
@@ -170,12 +172,12 @@ describe("entrada pelo pedido de compra", () => {
     expect(f.tipo).toBe(2);
     expect(validarFormularioNfse({ ...f, projeto: "2.200", conta: "3051001009", descricao: "X" }, n, e, "2026-12-01")[0]).toMatch(/pedido de compra aberto/);
   });
-  it("SC com valor, quantidade ou parcelas fora da regra nao pode", () => {
+  it("SC com valor ou quantidade fora da regra nao pode (pedido em parcelas pode, desde 07/12)", () => {
     expect(motivoScIndisponivel(sc({}), n)).toBeNull();
     expect(motivoScIndisponivel(sc({ valor: 149 }), n)).toMatch(/maior que o saldo/);
     expect(motivoScIndisponivel(sc({ valor: 300 }), n)).toBeNull();                       // medicao parcial pode
     expect(motivoScIndisponivel(sc({ qtd: 2 }), n)).toMatch(/quantidade/);
-    expect(motivoScIndisponivel(sc({ cnd_parcelas: 3 }), n)).toMatch(/parcela/);
+    expect(motivoScIndisponivel(sc({ cnd_parcelas: 3 }), n)).toBeNull();
     const e = entrada({ scs_abertas: [sc({ valor: 149 })] });
     const f = aplicarSc(formularioInicial(n, e, "2026-12-01"), sc({ valor: 149 }), n);
     expect(medicaoSc(sc({ valor: 30200, saldo: 30200 }), nota({ valor: 22650 }))).toEqual({ parcial: true, restante: 7550, fecha: false });
@@ -307,6 +309,79 @@ describe("avisoNenhumaScUsavel", () => {
     expect(avisoNenhumaScUsavel([])).toBeNull();
     expect(avisoNenhumaScUsavel([sc({ qtd: 19 }), sc({ qtd: 38 })])).toMatch(/Nenhuma SC.*quantidade diferente de 1.*à mão/);
     expect(avisoNenhumaScUsavel([sc({ qtd: 19 }), sc({})])).toBeNull();
-    expect(avisoNenhumaScUsavel([sc({ cnd_parcelas: 3 })])).toMatch(/1 parcela/);
+    expect(avisoNenhumaScUsavel([sc({ cnd_parcelas: 3 })])).toBeNull();
+  });
+});
+
+describe("pagamento em varias parcelas ou livre de debito (p45)", () => {
+  const n = nota({ emitido_em: "2026-11-20", valor: 920 });
+  const ret = [{ grupo: 11, codigo: 1708, descricao: "IRRF", base: "920.00", valor: "56.58", dia: 20 }];
+  const e = (s: Partial<NonNullable<EntradaNfse["sugestao"]>> = {}): EntradaNfse => ({
+    chave: n.chave, status: "pendente", dados: null, nome_fiscal: null, aprovado_em: null, plano: null, nr_ad: null,
+    gravado_em: null, mensagem: null, motivo_descarte: null,
+    sugestao: { projeto: "9.100", conta: 3051002018, descricao: "X", pedidos_abertos: [], ...s },
+  });
+  const hoje = "2026-12-07";
+  const base = (en: EntradaNfse) => ({ ...formularioInicial(n, en, hoje), retencoes_conferidas: true });
+
+  it("divide como o ERP: centavos truncados, a ultima fica com a diferenca", () => {
+    expect(dividirLiquido(737.66, 3)).toEqual(["245.88", "245.88", "245.90"]);
+    expect(dividirLiquido(1000, 2, [30, 70])).toEqual(["300.00", "700.00"]);
+    expect(dividirLiquido(100, 2, [30, 60])).toEqual(["50.00", "50.00"]);   // % que nao somam 100: iguais
+  });
+  it("liquido = nota - retencoes", () => {
+    expect(liquidoNfse(n, e({ retencoes: ret }))).toBe(863.42);
+    expect(liquidoNfse(n, e())).toBe(920);
+  });
+  it("vencimentos pelos dias da condicao, nunca antes da entrada", () => {
+    expect(parcelasSugeridas(3, 300, "2026-12-07", { base: "2026-11-20", dias: [0, 30, 60] })).toEqual([
+      { vencimento: "2026-12-07", valor: "100.00" }, { vencimento: "2026-12-20", valor: "100.00" }, { vencimento: "2027-01-19", valor: "100.00" },
+    ]);
+    expect(parcelasSugeridas(2, 10, "2026-12-07", { base: "2026-12-10" }).map((p) => p.vencimento)).toEqual(["2026-12-10", "2027-01-09"]);
+  });
+  it("parcelas precisam somar o liquido, em ordem e a partir da entrada", () => {
+    const en = e({ retencoes: ret });
+    const f = base(en);
+    const ok = { ...f, pagamento: { modo: "parcelas" as const, motivo: "", parcelas: [{ vencimento: "2026-12-20", valor: "431.71" }, { vencimento: "2027-01-20", valor: "431,71" }] } };
+    expect(validarFormularioNfse(ok, n, en, hoje)).toEqual([]);
+    const bruto = { ...ok, pagamento: { ...ok.pagamento, parcelas: [{ vencimento: "2026-12-20", valor: "460" }, { vencimento: "2027-01-20", valor: "460" }] } };
+    const errosBruto = validarFormularioNfse(bruto, n, en, hoje);
+    expect(errosBruto).toHaveLength(1);
+    expect(errosBruto[0]).toMatch(/somar o líquido de R\$\s863,42 \(sobram R\$\s56,58\)/);
+    const fora = { ...ok, pagamento: { ...ok.pagamento, parcelas: [ok.pagamento.parcelas[1], ok.pagamento.parcelas[0]] } };
+    expect(validarFormularioNfse(fora, n, en, hoje)).toEqual(["Parcela 2 vence antes da parcela 1."]);
+    const uma = { ...ok, pagamento: { ...ok.pagamento, parcelas: [{ vencimento: "2026-12-20", valor: "863.42" }] } };
+    expect(validarFormularioNfse(uma, n, en, hoje)).toEqual(["Informe de 2 a 12 parcelas."]);
+    expect(dadosParaEnvio(ok)).toMatchObject({ vencimento: "2026-12-20",
+      pagamento: { modo: "parcelas", parcelas: [{ vencimento: "2026-12-20", valor: 431.71 }, { vencimento: "2027-01-20", valor: 431.71 }] } });
+  });
+  it("livre de debito: motivo, sem retencao e sem previsao", () => {
+    const f = base(e());
+    const livre = { ...f, pagamento: { modo: "livre" as const, parcelas: [], motivo: "paga na fatura do cartão de outubro" } };
+    expect(validarFormularioNfse(livre, n, e(), hoje)).toEqual([]);
+    expect(dadosParaEnvio(livre)).toMatchObject({ vencimento: hoje, pagamento: { modo: "livre", motivo: "paga na fatura do cartão de outubro" } });
+    expect(validarFormularioNfse({ ...livre, pagamento: { ...livre.pagamento, motivo: " " } }, n, e(), hoje)[0]).toMatch(/informe o motivo/);
+    expect(validarFormularioNfse({ ...livre, retencoes_conferidas: true }, n, e({ retencoes: ret }), hoje)).toEqual(["Livre de débito com retenção: lance à mão."]);
+    const prev = { docto: 2280, parcela: 13, vencimento: 20261210, saldo: "920", valor_parcela: "920", projeto: "9.100", conta: 3051202019, parcelas: 13 };
+    const ep = e({ previsoes: [prev], previsao_sugerida: { docto: 2280, parcela: 13 } });
+    expect(validarFormularioNfse({ ...livre, previsao: { docto: 2280, parcela: 13 } }, n, ep, hoje)).toEqual(["Livre de débito não baixa previsão: marque que a nota não paga previsão."]);
+  });
+  it("SC de pedido em 3 parcelas: ja vem com as parcelas da condicao; em uma parcela nao aprova", () => {
+    const sc: ScAberta = { sc_nr_solico: 1, pcd_nr_pedido: 9, sc_cod_mater: 1, material: "SERVICO", projeto: "2098.490", conta: 3010307003,
+      qtd: 1, valor: 920, cnd_descricao: "30/60/90", prazo_dias: 30, cnd_parcelas: 3, cnd_dias: [30, 60, 90], cnd_pcts: [33.33, 33.33, 33.34] };
+    const en = e({ scs_abertas: [sc], sc_sugerida: 1, pedidos_abertos: [9] });
+    const f = formularioInicial(n, en, hoje);
+    expect(f.pagamento.modo).toBe("parcelas");
+    expect(f.pagamento.parcelas).toEqual([
+      { vencimento: "2026-12-20", valor: "306.63" }, { vencimento: "2027-01-19", valor: "306.63" }, { vencimento: "2027-02-18", valor: "306.74" },
+    ]);
+    expect(validarFormularioNfse(f, n, en, hoje)).toEqual([]);
+    expect(validarFormularioNfse({ ...f, pagamento: { modo: "unica", parcelas: [], motivo: "" } }, n, en, hoje))
+      .toEqual(["O pedido paga em 3 parcelas (30/60/90): informe as parcelas."]);
+  });
+  it("valor digitado e pagamento salvo", () => {
+    expect([lerValor("1.234,56"), lerValor("1234.5"), lerValor("12,345"), lerValor("")]).toEqual([1234.56, 1234.5, NaN, NaN]);
+    expect(pagamentoDosDados({ modo: "parcelas", parcelas: [{ vencimento: "2026-12-20", valor: 431.7 }] }).parcelas).toEqual([{ vencimento: "2026-12-20", valor: "431.70" }]);
+    expect(pagamentoDosDados(null).modo).toBe("unica");
   });
 });

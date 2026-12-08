@@ -124,6 +124,9 @@ export interface ScAberta {
   cnd_descricao?: string | null;
   prazo_dias?: number | null;
   cnd_parcelas?: number | null;
+  /** dias e % de cada parcela da condicao do pedido (CNDPGTOD), na ordem */
+  cnd_dias?: number[] | null;
+  cnd_pcts?: number[] | null;
   /** cadastro da SC, AAAAMMDD */
   cadastro?: number | null;
   /** ja recebido (quantidade) e saldo em R$ (medicoes parciais anteriores) */
@@ -172,7 +175,23 @@ export interface DadosEntradaNfse {
   /** Despesa: parcela da previsao que a nota paga, ou sem_previsao = true */
   previsao: { docto: number; parcela: number } | null;
   sem_previsao: boolean;
+  /** Forma de pagamento (p45): uma parcela, varias parcelas (somam o liquido) ou livre de debito (nota ja paga) */
+  pagamento: PagamentoNfse;
 }
+
+export type ModoPagamentoNfse = "unica" | "parcelas" | "livre";
+/** Parcela na tela: valor em texto (campo editavel), "123.45" */
+export interface ParcelaPagamentoNfse {
+  vencimento: string;
+  valor: string;
+}
+export interface PagamentoNfse {
+  modo: ModoPagamentoNfse;
+  parcelas: ParcelaPagamentoNfse[];
+  motivo: string;
+}
+export const PAGAMENTO_UNICA: PagamentoNfse = { modo: "unica", parcelas: [], motivo: "" };
+export const MAX_PARCELAS_NFSE = 12;
 
 export interface EntradaNfse {
   chave: string;
@@ -212,6 +231,8 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
   const d = entrada?.dados || {};
   const dataEntrada = d.data_entrada || hoje;
   const prazo = s.prazo_dias ?? 7;
+  const liquido = liquidoNfse(nota, entrada);
+  const pagamentoSalvo = pagamentoDosDados(d.pagamento);
   // Fornecedor com SC que comporta a nota (saldo >= nota): o padrao e lancar PELO PEDIDO (pedido do Carlos, 01/12/2026),
   // para o app nunca sugerir despesa quando ha pedido. SC marcada: a sugerida pelo robo ou a unica utilizavel.
   const usaveis = (s.scs_abertas || []).filter((sc) => !motivoScIndisponivel(sc, nota));
@@ -223,8 +244,8 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
     return aplicarScs(
       { tipo: 1, nr_solico: null, nr_solicos: [], data_entrada: dataEntrada, vencimento: dataEntrada, projeto: "", conta: "", descricao: "",
         serie: (s.serie || "NFS").toUpperCase().slice(0, 3), sem_pedido: false, retencoes_conferidas: false,
-        previsao: null, sem_previsao: false },
-      conjunto, nota,
+        previsao: null, sem_previsao: false, pagamento: PAGAMENTO_UNICA },
+      conjunto, nota, liquido,
     );
   if (tipo === 1 && nrSc && !d.tipo) {
     const sc = (s.scs_abertas || []).find((x) => x.sc_nr_solico === nrSc);
@@ -232,8 +253,8 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
       return aplicarSc(
         { tipo: 1, nr_solico: nrSc, nr_solicos: [nrSc], data_entrada: dataEntrada, vencimento: dataEntrada, projeto: "", conta: "", descricao: "",
           serie: (s.serie || "NFS").toUpperCase().slice(0, 3), sem_pedido: false, retencoes_conferidas: false,
-          previsao: null, sem_previsao: false },
-        sc, nota,
+          previsao: null, sem_previsao: false, pagamento: PAGAMENTO_UNICA },
+        sc, nota, liquido,
       );
   }
   return {
@@ -250,21 +271,29 @@ export function formularioInicial(nota: NfseRecebida, entrada: EntradaNfse | nul
     retencoes_conferidas: false,
     previsao: d.previsao ?? s.previsao_sugerida ?? null,
     sem_previsao: Boolean(d.sem_previsao),
+    pagamento: pagamentoSalvo,
   };
 }
 
 /** SC escolhida: projeto e conta da SC; vencimento = emissao + prazo da condicao do pedido (nunca antes da entrada). */
-export function aplicarSc(f: DadosEntradaNfse, sc: ScAberta, nota: NfseRecebida): DadosEntradaNfse {
-  return aplicarScs(f, [sc], nota);
+export function aplicarSc(f: DadosEntradaNfse, sc: ScAberta, nota: NfseRecebida, liquido = Number(nota.valor)): DadosEntradaNfse {
+  return aplicarScs(f, [sc], nota, liquido);
 }
 
-/** Uma ou mais SCs escolhidas. Com varias, conta e projeto de cada item sao os da propria SC (o robo rateia). */
-export function aplicarScs(f: DadosEntradaNfse, scs: ScAberta[], nota: NfseRecebida): DadosEntradaNfse {
+/** Uma ou mais SCs escolhidas. Com varias, conta e projeto de cada item sao os da propria SC (o robo rateia).
+ * Pedido em varias parcelas: ja sugere as parcelas da condicao (dias e % do ERP) sobre o liquido. */
+export function aplicarScs(f: DadosEntradaNfse, scs: ScAberta[], nota: NfseRecebida, liquido = Number(nota.valor)): DadosEntradaNfse {
   const sc = scs[0];
   if (!sc) return { ...f, tipo: 1, nr_solico: null, nr_solicos: [] };
   const venc = somarDias(nota.emitido_em, Math.max(0, Number(sc.prazo_dias ?? 0)));
+  const n = Number(sc.cnd_parcelas || 1);
+  const pagamento: PagamentoNfse =
+    n > 1
+      ? { modo: "parcelas", motivo: "", parcelas: parcelasSugeridas(n, liquido, f.data_entrada, { base: nota.emitido_em, dias: sc.cnd_dias, pcts: sc.cnd_pcts }) }
+      : f.pagamento?.modo === "livre" ? f.pagamento : PAGAMENTO_UNICA;
   return {
     ...f,
+    pagamento,
     tipo: 1,
     nr_solico: sc.sc_nr_solico,
     nr_solicos: scs.map((x) => x.sc_nr_solico),
@@ -301,7 +330,6 @@ export function alternarSc(marcadas: ScAberta[], sc: ScAberta, nota: NfseRecebid
 /** Motivo de a SC nao poder entrar nem junto com outras. */
 export function motivoScForaDoConjunto(sc: ScAberta): string | null {
   if (Number(sc.qtd) !== 1) return "quantidade diferente de 1";
-  if (Number(sc.cnd_parcelas || 1) > 1) return "pedido em mais de uma parcela";
   return null;
 }
 
@@ -311,14 +339,10 @@ export function avisoNenhumaScUsavel(scs: ScAberta[]): string | null {
   const motivos = scs.map(motivoScForaDoConjunto);
   if (motivos.some((m) => !m)) return null;
   const unicos = [...new Set(motivos as string[])];
-  const porque = unicos.includes("quantidade diferente de 1")
-    ? "o app só lança SC de serviço com quantidade 1"
-    : "o app só lança pedido de 1 parcela";
-  const outro = unicos.length > 1 ? " e pedido de 1 parcela" : "";
-  return `Nenhuma SC deste fornecedor entra pelo app (${unicos.join("; ")}): ${porque}${outro}. Lance esta nota à mão no ERP (PR01217), pelo pedido.`;
+  return `Nenhuma SC deste fornecedor entra pelo app (${unicos.join("; ")}): o app só lança SC de serviço com quantidade 1. Lance esta nota à mão no ERP (PR01217), pelo pedido.`;
 }
 
-/** A SC pode ser escolhida sozinha? (saldo cobre a nota, quantidade 1, 1 parcela) - motivo quando nao pode. */
+/** A SC pode ser escolhida sozinha? (saldo cobre a nota, quantidade 1) - motivo quando nao pode. */
 export function motivoScIndisponivel(sc: ScAberta, nota: NfseRecebida): string | null {
   if (Number(nota.valor) > saldoSc(sc) + 0.01) return "nota maior que o saldo da SC (marque as outras SCs da nota; se for aditivo ou preço diferente, lance à mão)";
   return motivoScForaDoConjunto(sc);
@@ -329,10 +353,11 @@ export function validarFormularioNfse(f: DadosEntradaNfse, nota: NfseRecebida, e
   const erros: string[] = [];
   const dataOk = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
   if (!dataOk(f.data_entrada)) erros.push("Informe a data de entrada.");
-  if (!dataOk(f.vencimento)) erros.push("Informe o vencimento.");
   if (dataOk(f.data_entrada) && f.data_entrada < nota.emitido_em) erros.push("A data de entrada não pode ser antes da emissão.");
   if (dataOk(f.data_entrada) && f.data_entrada > somarDias(hoje, 1)) erros.push("A data de entrada não pode ser no futuro.");
-  if (dataOk(f.data_entrada) && dataOk(f.vencimento) && f.vencimento < f.data_entrada)
+  const modo = f.pagamento?.modo || "unica";
+  if (modo === "unica" && !dataOk(f.vencimento)) erros.push("Informe o vencimento.");
+  if (modo === "unica" && dataOk(f.data_entrada) && dataOk(f.vencimento) && f.vencimento < f.data_entrada)
     erros.push("O vencimento não pode ser antes da data de entrada.");
   if (!/^\d+\.\d+$/.test(f.projeto.trim())) erros.push("Projeto no formato CC.família (ex.: 1.100).");
   if (!/^\d{6,12}$/.test(f.conta.trim())) erros.push("Conta contábil só com números (ex.: 3051002018).");
@@ -344,6 +369,7 @@ export function validarFormularioNfse(f: DadosEntradaNfse, nota: NfseRecebida, e
     const valida = prev && (entrada?.sugestao?.previsoes || []).some((p) => p.docto === prev.docto && p.parcela === prev.parcela);
     if (!valida && !f.sem_previsao) erros.push("Escolha a parcela da previsão que a nota paga ou marque que não paga previsão.");
   }
+  erros.push(...errosPagamento(f, nota, entrada));
   if (f.tipo === 1) {
     const abertas = entrada?.sugestao?.scs_abertas || [];
     const sc = abertas.find((x) => x.sc_nr_solico === f.nr_solico);
@@ -462,3 +488,109 @@ export const ROTULO_ACAO_NFSE: Record<AcaoNfse, string> = {
   descartar: "Descartar",
   reabrir: "Voltar para a fila",
 };
+
+// ---------- Forma de pagamento (varias parcelas / livre de debito, p45 + robo nfse_pagamento.py, 07/12/2026) ----------
+
+/** Liquido a pagar ao fornecedor: nota - retencoes (o que as parcelas dividem, como na tela do ERP). */
+export function liquidoNfse(nota: NfseRecebida, entrada: EntradaNfse | null): number {
+  const ret = (entrada?.sugestao?.retencoes || []).reduce((t, r) => t + centavos(Number(r.valor)), 0);
+  return (centavos(Number(nota.valor)) - ret) / 100;
+}
+
+/** Divide o liquido em n parcelas: pelos % da condicao (se somam 100) ou iguais. Centavos truncados nas primeiras e a
+ * ultima fica com a diferenca, como o ERP (AD 21159: 737,66 = 245,88 + 245,88 + 245,90). */
+export function dividirLiquido(liquido: number, n: number, pcts?: number[] | null): string[] {
+  const total = centavos(liquido);
+  const usar = pcts && pcts.length === n && Math.round(pcts.reduce((a, b) => a + Number(b), 0)) === 100 ? pcts.map(Number) : null;
+  const partes: number[] = [];
+  for (let i = 0; i < n - 1; i++) partes.push(Math.floor(usar ? (total * usar[i]) / 100 : total / n));
+  partes.push(total - partes.reduce((a, b) => a + b, 0));
+  return partes.map((c) => (c / 100).toFixed(2));
+}
+
+/** Parcelas sugeridas: vencimentos = base + dias da condicao (ou a cada 30 dias), nunca antes da entrada. */
+export function parcelasSugeridas(
+  n: number,
+  liquido: number,
+  dataEntrada: string,
+  op: { base: string; dias?: number[] | null; pcts?: number[] | null },
+): ParcelaPagamentoNfse[] {
+  const valores = dividirLiquido(liquido, n, op.pcts);
+  const dias = op.dias && op.dias.length === n ? op.dias.map(Number) : Array.from({ length: n }, (_, i) => i * 30);
+  return valores.map((valor, i) => {
+    const v = somarDias(op.base, Math.max(0, dias[i]));
+    return { vencimento: v < dataEntrada ? dataEntrada : v, valor };
+  });
+}
+
+/** Pagamento gravado em nfse_entradas.dados (valores numericos) -> formulario. */
+export function pagamentoDosDados(p: unknown): PagamentoNfse {
+  const x = (p || {}) as { modo?: string; parcelas?: { vencimento?: string; valor?: number | string }[]; motivo?: string };
+  if (x.modo === "livre") return { modo: "livre", parcelas: [], motivo: String(x.motivo || "") };
+  if (x.modo === "parcelas" && Array.isArray(x.parcelas))
+    return {
+      modo: "parcelas",
+      motivo: "",
+      parcelas: x.parcelas.map((q) => ({ vencimento: String(q.vencimento || ""), valor: Number(q.valor || 0).toFixed(2) })),
+    };
+  return PAGAMENTO_UNICA;
+}
+
+/** Valor digitado ("1.234,56", "1234.56") -> numero, ou NaN. */
+export function lerValor(v: string): number {
+  const t = String(v || "").trim();
+  const norm = t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t;
+  return /^\d+(\.\d{1,2})?$/.test(norm) ? Number(norm) : NaN;
+}
+
+/** Mesmas regras de pagamento da nfse_aprovar (p45). */
+export function errosPagamento(f: DadosEntradaNfse, nota: NfseRecebida, entrada: EntradaNfse | null): string[] {
+  const erros: string[] = [];
+  const p = f.pagamento || PAGAMENTO_UNICA;
+  const temRetencao = (entrada?.sugestao?.retencoes || []).length > 0;
+  if (f.tipo === 1 && p.modo === "unica") {
+    const sc = (entrada?.sugestao?.scs_abertas || []).find((x) => x.sc_nr_solico === f.nr_solico);
+    const n = Number(sc?.cnd_parcelas || 1);
+    if (n > 1) erros.push(`O pedido paga em ${n} parcelas${sc?.cnd_descricao ? ` (${sc.cnd_descricao})` : ""}: informe as parcelas.`);
+  }
+  if (p.modo === "livre") {
+    if (p.motivo.trim().replace(/\s+/g, " ").length < 5) erros.push("Livre de débito: informe o motivo (ex.: paga na fatura do cartão de outubro).");
+    if (temRetencao) erros.push("Livre de débito com retenção: lance à mão.");
+    if (f.tipo === 2 && f.previsao && !f.sem_previsao && (entrada?.sugestao?.previsoes || []).length > 0)
+      erros.push("Livre de débito não baixa previsão: marque que a nota não paga previsão.");
+  }
+  if (p.modo === "parcelas") {
+    const ps = p.parcelas;
+    if (ps.length < 2 || ps.length > MAX_PARCELAS_NFSE) erros.push(`Informe de 2 a ${MAX_PARCELAS_NFSE} parcelas.`);
+    const dataOk = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+    let soma = 0;
+    ps.forEach((q, i) => {
+      const v = lerValor(q.valor);
+      if (!dataOk(q.vencimento)) erros.push(`Parcela ${i + 1}: informe o vencimento.`);
+      else if (q.vencimento < f.data_entrada) erros.push(`Parcela ${i + 1} vence antes da data de entrada.`);
+      else if (i > 0 && dataOk(ps[i - 1].vencimento) && q.vencimento < ps[i - 1].vencimento)
+        erros.push(`Parcela ${i + 1} vence antes da parcela ${i}.`);
+      if (!(v > 0)) erros.push(`Parcela ${i + 1}: valor inválido.`);
+      else soma += centavos(v);
+    });
+    const liquido = centavos(liquidoNfse(nota, entrada));
+    if (ps.length && ps.every((q) => lerValor(q.valor) > 0) && soma !== liquido) {
+      const dif = (liquido - soma) / 100;
+      erros.push(`As parcelas precisam somar o líquido de ${formatarMoeda(liquido / 100)} (${dif > 0 ? "faltam" : "sobram"} ${formatarMoeda(Math.abs(dif))}).`);
+    }
+  }
+  return erros;
+}
+
+/** O que vai para nfse_aprovar: vencimento = 1a parcela (varias) ou a entrada (livre); valores numericos. */
+export function dadosParaEnvio(f: DadosEntradaNfse) {
+  const p = f.pagamento || PAGAMENTO_UNICA;
+  if (p.modo === "parcelas")
+    return {
+      ...f,
+      vencimento: p.parcelas[0]?.vencimento || f.vencimento,
+      pagamento: { modo: "parcelas", parcelas: p.parcelas.map((q) => ({ vencimento: q.vencimento, valor: lerValor(q.valor) })) },
+    };
+  if (p.modo === "livre") return { ...f, vencimento: f.data_entrada, pagamento: { modo: "livre", motivo: p.motivo.trim() } };
+  return { ...f, pagamento: { modo: "unica" } };
+}
