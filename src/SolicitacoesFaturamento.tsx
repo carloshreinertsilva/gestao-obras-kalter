@@ -8,6 +8,7 @@ import { CampoMoeda } from "./CampoMoeda";
 import {
   aplicarSugestao,
   calcularSugestao,
+  faltasEstoque,
   pesoMuitoDiferente,
   temSugestao,
   textoConfianca,
@@ -885,6 +886,39 @@ function ModalConferencia({
     };
   }, [produto, solicitacao.id]);
 
+  // trava de estoque (p46): saldo do local PROPRIO da obra no ERP, espelhado pelo robo (sync_estoque_obras).
+  // O banco confere de novo na aprovacao; aqui so mostra e avisa antes. null = ainda carregando ou falhou.
+  const [estoque, setEstoque] = useState<{
+    local: { cod_local: number; nome: string | null } | null;
+    saldos: Record<string, number>;
+    leitura: string | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!produto) return;
+    let ativo = true;
+    const materiais = [...new Set(itens.map((i) => i.codigo_material).filter(Boolean))] as string[];
+    (async () => {
+      // tabelas novas (p46): ainda fora de database.types.ts
+      const [loc, sal, sync] = await Promise.all([
+        (supabase as any).from("obra_local_estoque").select("cod_local, nome").eq("id_obra", solicitacao.id_obra).maybeSingle(),
+        (supabase as any).from("obra_estoque").select("codigo_material, saldo").eq("id_obra", solicitacao.id_obra).in("codigo_material", materiais),
+        supabase.from("sync_status").select("terminou_em").eq("id", "estoque_obras").maybeSingle(),
+      ]);
+      if (!ativo || loc.error || sal.error) return;
+      // sem leitura do robo nos ultimos 30 min (robo antigo ou parado): a tela nao trava; o banco decide
+      const leitura = (sync.data as { terminou_em: string | null } | null)?.terminou_em;
+      if (!leitura || Date.now() - new Date(leitura).getTime() > 30 * 60 * 1000) return;
+      setEstoque({
+        local: loc.data || null,
+        saldos: Object.fromEntries(((sal.data as { codigo_material: string; saldo: unknown }[]) || []).map((s) => [s.codigo_material, num(s.saldo)])),
+        leitura: (sync.data as { terminou_em: string | null } | null)?.terminou_em ?? null,
+      });
+    })();
+    return () => {
+      ativo = false;
+    };
+  }, [produto, solicitacao.id_obra, itens]);
+
   // leitura unica (src/numero.ts): peso "850.5" e 850,5 (antes virava 8505 no romaneio)
   const n = (t: string) => lerNumero(t);
   // quantidade: ponto unico e decimal (como antes), e o campo mostra a leitura ao sair
@@ -898,6 +932,8 @@ function ModalConferencia({
     return t === "" ? null : parseInt(t, 10);
   };
   const totalVolumes = itens.reduce((a, i) => a + (qtdNum(i) > 0 ? volNum(i) || 0 : 0), 0);
+  const faltas = estoque?.local ? faltasEstoque(itens.map((i) => ({ codigo_material: i.codigo_material, quantidade: qtdNum(i) })), estoque.saldos) : [];
+  const faltaDe = new Map(faltas.map((f) => [f.codigo_material, f]));
 
   // sugestao acompanha a quantidade aprovada digitada (peso proporcional; volumes so com a mesma quantidade)
   const sugestao = calcularSugestao(
@@ -956,6 +992,17 @@ function ModalConferencia({
     }
     const qtdInvalida = itens.find((i) => (qtd[i.sequencia] ?? "").trim() !== "" && Number.isNaN(lerNumero(qtd[i.sequencia], { medida: true })));
     if (qtdInvalida) return setErro(`Quantidade inválida no item ${qtdInvalida.sequencia}: use só números (ex.: 1,5).`);
+    // trava de estoque (p46): o banco confere de novo; aqui evita o vaivem quando a tela ja sabe que falta
+    if (produto && estoque) {
+      if (!estoque.local)
+        return setErro(`A obra ${solicitacao.codigo_obra} não tem local de estoque próprio no ERP. Peça para criar o local (descrição começando por "${solicitacao.codigo_obra} - ") antes de aprovar.`);
+      if (faltas.length)
+        return setErro(
+          `Sem estoque no local ${estoque.local.cod_local} para: ${faltas
+            .map((f) => `${f.codigo_material} (aprovado ${fmtQtd(f.aprovado)}, saldo ${fmtQtd(f.saldo)})`)
+            .join("; ")}. Transfira o material para o local da obra no ERP ou reduza a quantidade.`,
+        );
+    }
     // peso muito longe da sugestao (mais de 30%): costuma ser erro de digitacao (kg x t, casa decimal); pergunta antes
     if (produto && sugestao.peso) {
       const diferencas = [
@@ -1099,6 +1146,31 @@ function ModalConferencia({
       }
     >
         <div className="space-y-4" onChange={() => setSujo(true)}>
+          {produto && estoque && !estoque.local && (
+            <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm flex gap-2">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+              <span>
+                A obra {solicitacao.codigo_obra} não tem local de estoque próprio no ERP, e o faturamento só sai do local da obra. Peça para
+                criar o local (descrição começando por "{solicitacao.codigo_obra} - ") e transferir o material antes de aprovar.
+              </span>
+            </div>
+          )}
+          {produto && estoque?.local && faltas.length > 0 && (
+            <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm flex gap-2">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+              <span>
+                Sem estoque suficiente no local {estoque.local.cod_local} ({estoque.local.nome}) para{" "}
+                {faltas.length === 1 ? "1 material" : `${faltas.length} materiais`}. Transfira o material para o local da obra no ERP ou
+                reduza a quantidade aprovada.
+              </span>
+            </div>
+          )}
+          {produto && estoque?.local && (
+            <p className="text-xs text-slate-500">
+              Estoque do local {estoque.local.cod_local} ({estoque.local.nome}) no ERP
+              {estoque.leitura ? `, lido às ${new Date(estoque.leitura).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}.
+            </p>
+          )}
           <div className="overflow-x-auto border rounded-lg">
           <table className="w-full text-[13px] min-w-[560px]">
             <thead className="bg-slate-50 text-slate-600">
@@ -1121,6 +1193,14 @@ function ModalConferencia({
                   <td className="px-3 py-2 text-right whitespace-nowrap">
                     {fmtQtd(i.quantidade_solicitada)} {i.unidade}
                     <span className="block text-xs text-slate-500">{formatarMoeda(i.valor_solicitado)}</span>
+                    {produto && estoque?.local && i.codigo_material && (
+                      <span
+                        className={`block text-xs ${faltaDe.has(i.codigo_material) ? "text-red-700 font-semibold" : "text-emerald-700"}`}
+                        title={`Saldo no local ${estoque.local.cod_local} (${estoque.local.nome || ""}) no ERP`}
+                      >
+                        estoque: {fmtQtd(estoque.saldos[i.codigo_material] || 0)} {i.unidade}
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     <CampoNumero

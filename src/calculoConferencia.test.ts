@@ -3,6 +3,7 @@ import {
   aplicarSugestao,
   calcularSugestao,
   compararItens,
+  faltasEstoque,
   pesoMuitoDiferente,
   temSugestao,
   valorBase,
@@ -155,5 +156,33 @@ describe("pesoMuitoDiferente", () => {
     expect(pesoMuitoDiferente(156, 120)).toBe(false); // exatamente 30%
     expect(pesoMuitoDiferente(850, null)).toBe(false);
     expect(pesoMuitoDiferente(Number.NaN, 120)).toBe(false);
+  });
+});
+
+describe("trava de estoque no local da obra (p46)", () => {
+  it("soma o mesmo material em sequencias diferentes", () => {
+    const f = faltasEstoque(
+      [
+        { codigo_material: "40.210.2208", quantidade: 0.32 },
+        { codigo_material: "40.210.2208", quantidade: 0.2 },
+        { codigo_material: "40.230.2208", quantidade: 0.2 },
+      ],
+      { "40.210.2208": 0.5, "40.230.2208": 0.2 },
+    );
+    expect(f).toEqual([{ codigo_material: "40.210.2208", aprovado: 0.52, saldo: 0.5 }]);
+  });
+  it("material sem saldo cadastrado conta como zero; quantidade 0 fica de fora", () => {
+    expect(
+      faltasEstoque(
+        [
+          { codigo_material: "40.260.1998.11", quantidade: 1 },
+          { codigo_material: "40.180.1998", quantidade: 0 },
+        ],
+        {},
+      ),
+    ).toEqual([{ codigo_material: "40.260.1998.11", aprovado: 1, saldo: 0 }]);
+  });
+  it("saldo exato passa", () => {
+    expect(faltasEstoque([{ codigo_material: "40.180.2095.02", quantidade: 1 }], { "40.180.2095.02": 1 })).toEqual([]);
   });
 });

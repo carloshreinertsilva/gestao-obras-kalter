@@ -265,3 +265,27 @@ export function pesoMuitoDiferente(informado: number, sugerido: number | null | 
   if (!sugerido || sugerido <= 0 || !Number.isFinite(informado) || informado <= 0) return false;
   return Math.abs(informado - sugerido) / sugerido > limite;
 }
+
+// Trava de estoque (p46, 08/12/2026): a SF de produto so e aprovada com saldo no local de estoque PROPRIO da obra no
+// ERP (o banco confere de novo em sf_conferir_estoque). Soma a quantidade aprovada por material (o mesmo material pode
+// estar em mais de uma sequencia) e devolve o que passa do saldo. Material sem linha de saldo = saldo 0.
+export interface FaltaEstoque {
+  codigo_material: string;
+  aprovado: number;
+  saldo: number;
+}
+
+export function faltasEstoque(
+  itens: { codigo_material: string | null; quantidade: number }[],
+  saldos: Record<string, number>,
+): FaltaEstoque[] {
+  const porMaterial = new Map<string, number>();
+  for (const i of itens) {
+    if (!i.codigo_material || !(i.quantidade > 0)) continue;
+    porMaterial.set(i.codigo_material, (porMaterial.get(i.codigo_material) || 0) + i.quantidade);
+  }
+  return [...porMaterial.entries()]
+    .map(([codigo_material, aprovado]) => ({ codigo_material, aprovado: Math.round(aprovado * 10000) / 10000, saldo: saldos[codigo_material] || 0 }))
+    .filter((f) => f.aprovado > f.saldo + 0.00005)
+    .sort((a, b) => a.codigo_material.localeCompare(b.codigo_material));
+}
