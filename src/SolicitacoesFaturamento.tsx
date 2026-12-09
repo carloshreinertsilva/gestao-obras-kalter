@@ -766,6 +766,45 @@ interface SugestaoFrete {
 // ------------------------------------------------------------------------------------------------
 // Conferencia da logistica: quantidades aprovadas + transporte
 // ------------------------------------------------------------------------------------------------
+// Saldo do local PROPRIO da obra no ERP, espelhado pelo robo (sync_estoque_obras), para a trava de estoque (p46).
+// null = carregando, falhou ou leitura do robo com mais de 30 min (robo parado): a tela nao trava e o banco decide.
+// local null = obra sem local proprio (o banco recusa a aprovacao).
+interface EstoqueObra {
+  local: { cod_local: number; nome: string | null } | null;
+  saldos: Record<string, number>;
+  leitura: string | null;
+}
+function useEstoqueObra(ligado: boolean, idObra: string, itens: { codigo_material: string | null }[]): EstoqueObra | null {
+  const [estoque, setEstoque] = useState<EstoqueObra | null>(null);
+  const chave = [...new Set(itens.map((i) => i.codigo_material).filter(Boolean))].sort().join("|");
+  useEffect(() => {
+    setEstoque(null);
+    if (!ligado || !chave) return;
+    let ativo = true;
+    const materiais = chave.split("|");
+    (async () => {
+      // tabelas novas (p46): ainda fora de database.types.ts
+      const [loc, sal, sync] = await Promise.all([
+        (supabase as any).from("obra_local_estoque").select("cod_local, nome").eq("id_obra", idObra).maybeSingle(),
+        (supabase as any).from("obra_estoque").select("codigo_material, saldo").eq("id_obra", idObra).in("codigo_material", materiais),
+        supabase.from("sync_status").select("terminou_em").eq("id", "estoque_obras").maybeSingle(),
+      ]);
+      if (!ativo || loc.error || sal.error) return;
+      const leitura = (sync.data as { terminou_em: string | null } | null)?.terminou_em ?? null;
+      if (!leitura || Date.now() - new Date(leitura).getTime() > 30 * 60 * 1000) return;
+      setEstoque({
+        local: loc.data || null,
+        saldos: Object.fromEntries(((sal.data as { codigo_material: string; saldo: unknown }[]) || []).map((s) => [s.codigo_material, num(s.saldo)])),
+        leitura,
+      });
+    })();
+    return () => {
+      ativo = false;
+    };
+  }, [ligado, idObra, chave]);
+  return estoque;
+}
+
 function ModalConferencia({
   solicitacao,
   itens,
@@ -886,38 +925,8 @@ function ModalConferencia({
     };
   }, [produto, solicitacao.id]);
 
-  // trava de estoque (p46): saldo do local PROPRIO da obra no ERP, espelhado pelo robo (sync_estoque_obras).
-  // O banco confere de novo na aprovacao; aqui so mostra e avisa antes. null = ainda carregando ou falhou.
-  const [estoque, setEstoque] = useState<{
-    local: { cod_local: number; nome: string | null } | null;
-    saldos: Record<string, number>;
-    leitura: string | null;
-  } | null>(null);
-  useEffect(() => {
-    if (!produto) return;
-    let ativo = true;
-    const materiais = [...new Set(itens.map((i) => i.codigo_material).filter(Boolean))] as string[];
-    (async () => {
-      // tabelas novas (p46): ainda fora de database.types.ts
-      const [loc, sal, sync] = await Promise.all([
-        (supabase as any).from("obra_local_estoque").select("cod_local, nome").eq("id_obra", solicitacao.id_obra).maybeSingle(),
-        (supabase as any).from("obra_estoque").select("codigo_material, saldo").eq("id_obra", solicitacao.id_obra).in("codigo_material", materiais),
-        supabase.from("sync_status").select("terminou_em").eq("id", "estoque_obras").maybeSingle(),
-      ]);
-      if (!ativo || loc.error || sal.error) return;
-      // sem leitura do robo nos ultimos 30 min (robo antigo ou parado): a tela nao trava; o banco decide
-      const leitura = (sync.data as { terminou_em: string | null } | null)?.terminou_em;
-      if (!leitura || Date.now() - new Date(leitura).getTime() > 30 * 60 * 1000) return;
-      setEstoque({
-        local: loc.data || null,
-        saldos: Object.fromEntries(((sal.data as { codigo_material: string; saldo: unknown }[]) || []).map((s) => [s.codigo_material, num(s.saldo)])),
-        leitura: (sync.data as { terminou_em: string | null } | null)?.terminou_em ?? null,
-      });
-    })();
-    return () => {
-      ativo = false;
-    };
-  }, [produto, solicitacao.id_obra, itens]);
+  // trava de estoque (p46): o banco confere de novo na aprovacao; aqui so mostra e avisa antes
+  const estoque = useEstoqueObra(produto, solicitacao.id_obra, itens);
 
   // leitura unica (src/numero.ts): peso "850.5" e 850,5 (antes virava 8505 no romaneio)
   const n = (t: string) => lerNumero(t);
@@ -1510,6 +1519,13 @@ export function DetalheSolicitacaoFaturamento({
   }, [id]);
   // mesmo objeto entre redesenhos (o formulario de edicao nao deve recarregar as quantidades sozinho)
   const existenteEdicao = useMemo(() => (sol ? { solicitacao: sol, itens } : null), [sol, itens]);
+  // trava de estoque (p46) ja no detalhe: sem saldo no local da obra para a quantidade solicitada, nem abre a conferencia
+  const estoqueDet = useEstoqueObra(sol?.tipo === "produto" && sol?.status === "aguardando_logistica", sol?.id_obra ?? "", itens);
+  const faltasDet = estoqueDet?.local
+    ? faltasEstoque(itens.map((i) => ({ codigo_material: i.codigo_material, quantidade: num(i.quantidade_solicitada) })), estoqueDet.saldos)
+    : [];
+  const faltaDet = new Map(faltasDet.map((f) => [f.codigo_material, f]));
+  const travaEstoque = Boolean(estoqueDet && (!estoqueDet.local || faltasDet.length > 0));
 
   const acao = async (fn: string, args: Record<string, unknown>, sucesso: string) => {
     setOcupado(true);
@@ -1641,7 +1657,12 @@ export function DetalheSolicitacaoFaturamento({
                 >
                   <RotateCcw size={15} /> Devolver ao solicitante
                 </button>
-                <button onClick={() => setConferindo(true)} className="px-4 py-2 rounded-lg bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-1.5">
+                <button
+                  disabled={travaEstoque}
+                  title={travaEstoque ? "Sem saldo em estoque no local da obra para a quantidade solicitada" : undefined}
+                  onClick={() => setConferindo(true)}
+                  className="px-4 py-2 rounded-lg bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-1.5 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed"
+                >
                   <CheckCircle2 size={15} /> Conferir e aprovar
                 </button>
               </>
@@ -1696,6 +1717,29 @@ export function DetalheSolicitacaoFaturamento({
             <b>Devolvida por {sol.nome_devolveu}:</b> {sol.motivo_devolucao}
           </p>
         )}
+        {estoqueDet && !estoqueDet.local && (
+          <p className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2">
+            <b>Não será possível conferir e aprovar:</b> a obra {sol.codigo_obra} não tem local de estoque próprio no ERP. Peça para criar o local
+            (descrição começando por "{sol.codigo_obra} - ") e aguarde alguns minutos.
+          </p>
+        )}
+        {estoqueDet?.local && faltasDet.length > 0 && (
+          <div className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2">
+            <p>
+              <b>Não será possível conferir e aprovar:</b>{" "}
+              {faltasDet.length === 1 ? "o item não tem" : "os itens abaixo não têm"} saldo em estoque no local {estoqueDet.local.cod_local}
+              {estoqueDet.local.nome ? ` (${estoqueDet.local.nome})` : ""} para atender a quantidade solicitada.
+            </p>
+            <ul className="mt-1 list-disc pl-5">
+              {faltasDet.map((f) => (
+                <li key={f.codigo_material}>
+                  {f.codigo_material}: solicitado {fmtQtd(f.aprovado)}, saldo {fmtQtd(f.saldo)}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1">Transfira o material para o local da obra no ERP. O saldo é atualizado a cada 5 minutos.</p>
+          </div>
+        )}
         {sol.status === "cancelada" && (
           <p className="text-sm bg-slate-100 border rounded-lg px-3 py-2 text-slate-600">
             <b>Cancelada:</b> {sol.motivo_cancelamento}
@@ -1732,6 +1776,11 @@ export function DetalheSolicitacaoFaturamento({
                         <>
                           {fmtQtd(i.quantidade_solicitada)} {i.unidade} <span className="text-slate-500">({fmtPct(pctSol)})</span>
                           <span className="block text-xs text-slate-500">{formatarMoeda(i.valor_solicitado)}</span>
+                          {estoqueDet?.local && i.codigo_material && (
+                            <span className={`block text-xs ${faltaDet.has(i.codigo_material) ? "text-red-700 font-semibold" : "text-emerald-700"}`}>
+                              saldo no local {estoqueDet.local.cod_local}: {fmtQtd(estoqueDet.saldos[i.codigo_material] || 0)}
+                            </span>
+                          )}
                         </>
                       ) : (
                         <span className="text-slate-500 text-xs">incluído pela logística</span>
