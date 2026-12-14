@@ -107,6 +107,7 @@ export default function TelaReunioes({
   const refDescricaoOcorrencia = useRef<HTMLTextAreaElement>(null);
   const refTituloTarefa = useRef<HTMLInputElement>(null);
   const refResponsavelTarefa = useRef<HTMLSelectElement>(null);
+  const refFormulario = useRef<HTMLDivElement>(null);
   // p44: o que a gravacao da reuniao sugeriu para a obra aberta (so entra na ata se for adicionado e salvo)
   const [sugestaoGravacao, setSugestaoGravacao] = useState<{
     resumo?: string | null;
@@ -795,6 +796,12 @@ export default function TelaReunioes({
         versao: ata.versao,
         nomeObra: registro.nome_obra,
       });
+      // traz o comeco do formulario para a tela (lista clicada com a pagina rolada, ou celular)
+      setTimeout(() => {
+        const topo = refFormulario.current?.getBoundingClientRect().top;
+        if (topo !== undefined && (topo < 0 || topo > window.innerHeight * 0.6))
+          refFormulario.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 0);
       const sug = ata.sugestao_gravacao;
       setSugestaoGravacao(
         temItensSugestao(sug)
@@ -1197,10 +1204,22 @@ export default function TelaReunioes({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reuniaoForm.id_obra, ativa]);
 
+  const salvarDesabilitado =
+    carregando ||
+    !reuniaoForm.id_obra ||
+    (!ataEmEdicao && obrasNaAtaAtual.some((ob) => ob.id_obra === reuniaoForm.id_obra));
+  const sugestoesPendentes = sugestaoGravacao
+    ? (sugestaoGravacao.resumo ? 1 : 0) + sugestaoGravacao.ocorrencias.length + sugestaoGravacao.tarefas.length
+    : 0;
+  // as que ainda tem algo da gravacao para revisar vem primeiro
+  const paraRevisar = (ob: { rascunho_gravacao?: boolean; tem_sugestao?: boolean }) => !!(ob.rascunho_gravacao || ob.tem_sugestao);
+  const obrasDaAtaOrdenadas = [...obrasNaAtaAtual].sort((a, b) => Number(paraRevisar(b)) - Number(paraRevisar(a)));
+  const obrasParaRevisar = obrasNaAtaAtual.filter(paraRevisar).length;
+
   return (
     <>
       {ativa && (
-        <div className="animate-in fade-in dash-main-wrapper max-w-full flex flex-col items-start gap-4 xl:h-full xl:min-h-0">
+        <div className={`animate-in fade-in dash-main-wrapper max-w-full flex flex-col items-start gap-4 ${abaReunioes === "historico" ? "xl:h-full xl:min-h-0" : ""}`}>
           <div className="w-full flex flex-wrap items-end justify-between gap-3 shrink-0">
             <h2 className="text-2xl md:text-3xl font-bold text-slate-800">
               Reuniões
@@ -1308,7 +1327,7 @@ export default function TelaReunioes({
                   ) && (
                     <p className="text-amber-600 text-xs mt-1 font-bold w-full">
                       ⚠️ Esta obra já foi registrada. Para alterar, clique
-                      no botão de edição na tag abaixo.
+                      nela na lista Obras desta ata.
                     </p>
                   )}
                 </div>
@@ -1316,14 +1335,7 @@ export default function TelaReunioes({
               <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto max-w-full">
                 <button
                   onClick={salvarReuniaoObra}
-                  disabled={
-                    carregando ||
-                    !reuniaoForm.id_obra ||
-                    (!ataEmEdicao &&
-                      obrasNaAtaAtual.some(
-                        (ob: any) => ob.id_obra === reuniaoForm.id_obra,
-                      ))
-                  }
+                  disabled={salvarDesabilitado}
                   className="bg-[#2A6377]/10 text-[#2A6377] px-6 py-3 rounded-lg font-bold flex justify-center items-center gap-2 disabled:opacity-50 flex-1 w-full sm:w-auto max-w-full"
                 >
                   <Loader2
@@ -1357,153 +1369,6 @@ export default function TelaReunioes({
                 >
                   Cancelar edição
                 </button>
-              </div>
-            )}
-            {ataEmEdicao && sugestaoGravacao && (
-              <div className="mt-4 w-full rounded-lg border border-violet-200 bg-violet-50/60 p-3 text-sm text-slate-800">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <span className="flex items-center gap-2 font-bold text-violet-900">
-                    <Mic size={16} /> Sugestões da gravação
-                  </span>
-                  <span className="text-xs text-slate-600">
-                    Só entram na ata o que você adicionar e salvar. Ao salvar, as que sobrarem são descartadas.
-                  </span>
-                </div>
-                {sugestaoGravacao.resumo && (
-                  <div className="mb-2 flex flex-wrap items-start justify-between gap-2 bg-white rounded-lg border border-violet-100 p-2">
-                    <p className="flex-1 min-w-0 whitespace-pre-wrap">
-                      <span className="text-xs font-bold text-slate-500 mr-1">Resumo:</span>
-                      {sugestaoGravacao.resumo}
-                    </p>
-                    <button
-                      onClick={() => {
-                        const atual = String(reuniaoForm.resumo_geral || "").trim();
-                        setReuniaoForm({
-                          ...reuniaoForm,
-                          resumo_geral: atual ? `${atual}\n${sugestaoGravacao.resumo}` : sugestaoGravacao.resumo,
-                        });
-                        setSugestaoGravacao({ ...sugestaoGravacao, resumo: null });
-                      }}
-                      className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100 shrink-0"
-                    >
-                      Acrescentar ao resumo
-                    </button>
-                  </div>
-                )}
-                {sugestaoGravacao.ocorrencias.length > 0 && (
-                  <div className="mb-2">
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="text-xs font-bold text-slate-500">Ocorrências</span>
-                      {sugestaoGravacao.ocorrencias.length > 1 && (
-                        <button
-                          onClick={() => {
-                            setListaOcorrencias([...listaOcorrencias, ...sugestaoGravacao.ocorrencias]);
-                            setSugestaoGravacao({ ...sugestaoGravacao, ocorrencias: [] });
-                          }}
-                          className="text-xs font-bold text-violet-800 hover:underline"
-                        >
-                          Adicionar todas
-                        </button>
-                      )}
-                    </div>
-                    {sugestaoGravacao.ocorrencias.map((oc: any, i: number) => (
-                      <div key={i} className="flex flex-wrap items-start justify-between gap-2 bg-white rounded-lg border border-violet-100 p-2 mb-1">
-                        <p className="flex-1 min-w-0">
-                          <span className="text-xs font-bold uppercase text-slate-500 mr-1">{labelOcorrencia(oc.tipo)}:</span>
-                          {oc.descricao}
-                        </p>
-                        <div className="flex gap-1 shrink-0">
-                          <button
-                            onClick={() => {
-                              setListaOcorrencias([...listaOcorrencias, { tipo: oc.tipo, descricao: oc.descricao }]);
-                              setSugestaoGravacao({
-                                ...sugestaoGravacao,
-                                ocorrencias: sugestaoGravacao.ocorrencias.filter((_: any, j: number) => j !== i),
-                              });
-                            }}
-                            className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100"
-                          >
-                            Adicionar
-                          </button>
-                          <button
-                            onClick={() =>
-                              setSugestaoGravacao({
-                                ...sugestaoGravacao,
-                                ocorrencias: sugestaoGravacao.ocorrencias.filter((_: any, j: number) => j !== i),
-                              })
-                            }
-                            className="text-xs px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
-                            title="Descartar a sugestão"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {sugestaoGravacao.tarefas.length > 0 && (
-                  <div>
-                    <span className="text-xs font-bold text-slate-500 block mb-1">
-                      Tarefas (vão para o formulário de tarefa: confira responsável e prazo antes de adicionar)
-                    </span>
-                    {sugestaoGravacao.tarefas.map((t: any, i: number) => {
-                      const resp = listaUsuarios.find((u: any) => u.id === t.id_responsavel);
-                      return (
-                        <div key={i} className="flex flex-wrap items-start justify-between gap-2 bg-white rounded-lg border border-violet-100 p-2 mb-1">
-                          <p className="flex-1 min-w-0">
-                            <span className="font-semibold">{t.titulo}</span>
-                            <span className="text-xs text-slate-500">
-                              {" "}· {resp ? resp.nome : "sem responsável"}
-                              {t.data_vencimento ? ` · ${formatarDataSegura(t.data_vencimento)}` : " · sem prazo"}
-                              {t.prioridade && t.prioridade !== "normal" ? ` · ${t.prioridade}` : ""}
-                            </span>
-                            {t.descricao && <span className="block text-xs text-slate-600">{t.descricao}</span>}
-                          </p>
-                          <div className="flex gap-1 shrink-0">
-                            <button
-                              onClick={() => {
-                                setNovaTarefa({
-                                  ...TAREFA_VAZIA,
-                                  titulo: t.titulo || "",
-                                  descricao: t.descricao || "",
-                                  data_vencimento: t.data_vencimento || "",
-                                  id_responsavel: resp ? t.id_responsavel : "",
-                                  prioridade: t.prioridade || "normal",
-                                });
-                                setSugestaoGravacao({
-                                  ...sugestaoGravacao,
-                                  tarefas: sugestaoGravacao.tarefas.filter((_: any, j: number) => j !== i),
-                                });
-                                setTimeout(() => refTituloTarefa.current?.focus(), 0);
-                              }}
-                              className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100"
-                            >
-                              Usar
-                            </button>
-                            <button
-                              onClick={() =>
-                                setSugestaoGravacao({
-                                  ...sugestaoGravacao,
-                                  tarefas: sugestaoGravacao.tarefas.filter((_: any, j: number) => j !== i),
-                                })
-                              }
-                              className="text-xs px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
-                              title="Descartar a sugestão"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {!sugestaoGravacao.resumo &&
-                  sugestaoGravacao.ocorrencias.length === 0 &&
-                  sugestaoGravacao.tarefas.length === 0 && (
-                    <p className="text-xs text-slate-600">Todas as sugestões foram usadas ou descartadas. Salve a obra para concluir.</p>
-                  )}
               </div>
             )}
             {avisoRascunho && avisoRascunho.chave === chaveRascunhoAtual && (() => {
@@ -1578,80 +1443,107 @@ export default function TelaReunioes({
             <p className="mt-2 text-xs text-slate-500">
               <span className="text-red-600" aria-hidden="true">*</span> obrigatório
             </p>
-            {obrasNaAtaAtual.length > 0 && (
-              <div className="mt-6 pt-4 border-t flex flex-wrap items-center gap-2 max-w-full">
-                <span className="text-sm font-medium text-gray-500 mr-2 max-w-full">
-                  Obras finalizadas para esta ata:
-                </span>
-                {obrasNaAtaAtual.map((ob, idx) => (
-                  <span
-                    key={idx}
-                    className={`text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 max-w-full truncate shadow-sm border ${ob.rascunho_gravacao ? "bg-violet-50 text-violet-800 border-violet-300" : "bg-green-100 text-green-700 border-green-200"}`}
-                    title={
-                      ob.rascunho_gravacao
-                        ? `Rascunho da gravação: abra para revisar e salvar. Gestor: ${ob.nome_gestor}`
-                        : `Gestor: ${ob.nome_gestor}`
-                    }
-                  >
-                    {ob.rascunho_gravacao ? <Mic size={14} /> : <CheckCheck size={14} />} {ob.nome_gestor} · {ob.nome_obra}
-                    {ob.rascunho_gravacao ? (
-                      <span className="ml-1 font-semibold text-[10px] uppercase tracking-wide bg-violet-200 text-violet-900 rounded px-1.5 py-0.5">
-                        Rascunho da gravação
-                      </span>
-                    ) : ob.tem_sugestao ? (
-                      <span className="ml-1 font-semibold text-[10px] uppercase tracking-wide bg-violet-100 text-violet-800 rounded px-1.5 py-0.5">
-                        Sugestões da gravação
-                      </span>
-                    ) : null}
-                    <button
-                      onClick={() => editarRegistroAta(ob)}
-                      disabled={carregando || ataEmEdicao?.idReuniao === ob.id_reuniao}
-                      className={`ml-2 rounded-full p-1 transition-colors disabled:opacity-50 ${ob.rascunho_gravacao ? "bg-violet-100 hover:bg-violet-200" : "hover:bg-green-200 hover:text-green-900 bg-green-100"}`}
-                      title={ataEmEdicao?.idReuniao === ob.id_reuniao ? "Em edição" : ob.rascunho_gravacao ? "Revisar" : "Reabrir para Edição"}
-                    >
-                      <Edit2 size={12} />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
 
-          {gravacaoAta && (
-            <div className="w-full bg-white border border-l-4 border-l-violet-500 rounded-xl shadow-sm shrink-0">
-              <button
-                onClick={() => setResumoGravacaoAberto((aberto) => !aberto)}
-                className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left"
+          {/* 14/12/2026: a pagina rola inteira. Antes, em tela grande, o formulario ficava so com a altura que sobrava do
+              quadro de cima e sumia quando havia sugestoes da gravacao e muitas obras na ata. */}
+          <div
+            className={`w-full grid grid-cols-1 gap-4 items-start ${
+              obrasNaAtaAtual.length > 0
+                ? "xl:grid-cols-[minmax(0,1fr)_360px] xl:grid-rows-[auto_1fr] 2xl:grid-cols-[270px_minmax(0,1fr)_400px] 2xl:grid-rows-1"
+                : "xl:grid-cols-[minmax(0,1fr)_400px]"
+            }`}
+          >
+            {obrasNaAtaAtual.length > 0 && (
+              <section
+                aria-label="Obras desta ata"
+                className="bg-white p-3 rounded-xl shadow-sm border min-w-0 flex flex-col max-h-64 xl:col-start-2 xl:row-start-1 xl:max-h-72 2xl:col-start-1 2xl:sticky 2xl:top-2 2xl:max-h-[calc(100vh-3rem)]"
               >
-                <span className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-700">
-                  <Mic size={16} className="text-violet-600" />
-                  Resumo da gravação da reunião (Plaud)
-                  {gravacaoAta.duracaoSeg ? (
-                    <span className="text-xs font-normal text-slate-500">
-                      · {Math.floor(gravacaoAta.duracaoSeg / 3600)}h
-                      {String(
-                        Math.floor((gravacaoAta.duracaoSeg % 3600) / 60),
-                      ).padStart(2, "0")}
-                      min
+                <h3 className="text-sm font-bold shrink-0">Obras desta ata ({obrasNaAtaAtual.length})</h3>
+                <p className="text-xs text-slate-500 mb-2 shrink-0">
+                  {obrasParaRevisar > 0
+                    ? `${obrasParaRevisar} com sugestão da gravação para revisar`
+                    : "Clique em uma obra para reabrir"}
+                </p>
+                <ul className="flex flex-col gap-1.5 overflow-y-auto min-h-0 pr-1">
+                  {obrasDaAtaOrdenadas.map((ob) => {
+                    const emEdicao = ataEmEdicao?.idReuniao === ob.id_reuniao;
+                    const revisar = ob.rascunho_gravacao || ob.tem_sugestao;
+                    return (
+                      <li key={ob.id_reuniao}>
+                        <button
+                          type="button"
+                          onClick={() => editarRegistroAta(ob)}
+                          disabled={carregando || emEdicao}
+                          aria-current={emEdicao ? "true" : undefined}
+                          title={emEdicao ? "Em edição" : revisar ? "Abrir para revisar" : "Reabrir para edição"}
+                          className={`w-full text-left rounded-lg border px-2.5 py-2 flex items-start gap-2 transition ${
+                            emEdicao
+                              ? "border-[#2A6377] bg-[#2A6377]/10 ring-1 ring-[#2A6377]"
+                              : revisar
+                                ? "border-violet-200 bg-violet-50 hover:bg-violet-100 disabled:opacity-60"
+                                : "border-green-200 bg-green-50 hover:bg-green-100 disabled:opacity-60"
+                          }`}
+                        >
+                          {revisar ? (
+                            <Mic size={14} className="mt-0.5 shrink-0 text-violet-700" aria-hidden="true" />
+                          ) : (
+                            <CheckCheck size={14} className="mt-0.5 shrink-0 text-green-700" aria-hidden="true" />
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-bold text-slate-800 break-words">{ob.nome_obra}</span>
+                            <span className="block text-xs text-slate-600">{ob.nome_gestor}</span>
+                            {(emEdicao || revisar) && (
+                              <span className={`block text-xs font-semibold ${emEdicao ? "text-[#2A6377]" : "text-violet-800"}`}>
+                                {emEdicao ? "Em edição" : ob.rascunho_gravacao ? "Rascunho da gravação" : "Sugestões da gravação"}
+                              </span>
+                            )}
+                          </span>
+                          {!emEdicao && <Edit2 size={12} className="mt-1 shrink-0 text-slate-500" aria-hidden="true" />}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+
+            <div
+              ref={refFormulario}
+              className={`flex flex-col gap-4 min-w-0 scroll-mt-2 ${obrasNaAtaAtual.length > 0 ? "xl:col-start-1 xl:row-start-1 xl:row-span-2 2xl:col-start-2 2xl:row-span-1" : ""}`}
+            >
+              {gravacaoAta && (
+                <div className="w-full bg-white border border-l-4 border-l-violet-500 rounded-xl shadow-sm shrink-0">
+                  <button
+                    onClick={() => setResumoGravacaoAberto((aberto) => !aberto)}
+                    className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left"
+                  >
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-700">
+                      <Mic size={16} className="text-violet-600" />
+                      Resumo da gravação da reunião (Plaud)
+                      {gravacaoAta.duracaoSeg ? (
+                        <span className="text-xs font-normal text-slate-500">
+                          · {Math.floor(gravacaoAta.duracaoSeg / 3600)}h
+                          {String(
+                            Math.floor((gravacaoAta.duracaoSeg % 3600) / 60),
+                          ).padStart(2, "0")}
+                          min
+                        </span>
+                      ) : null}
                     </span>
-                  ) : null}
-                </span>
-                <span className="text-xs text-violet-700 font-semibold shrink-0">
-                  {resumoGravacaoAberto ? "Ocultar" : "Ver resumo"}
-                </span>
-              </button>
-              {resumoGravacaoAberto && (
-                <div className="px-4 pb-3 border-t">
-                  <p className="text-sm text-slate-700 whitespace-pre-wrap max-h-72 overflow-y-auto pt-3">
-                    {gravacaoAta.resumo}
-                  </p>
+                    <span className="text-xs text-violet-700 font-semibold shrink-0">
+                      {resumoGravacaoAberto ? "Ocultar" : "Ver resumo"}
+                    </span>
+                  </button>
+                  {resumoGravacaoAberto && (
+                    <div className="px-4 pb-3 border-t">
+                      <p className="text-sm text-slate-700 whitespace-pre-wrap max-h-72 overflow-y-auto pt-3">
+                        {gravacaoAta.resumo}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
-          )}
-
-          <div className="w-full grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(380px,500px)] gap-4 items-start xl:flex-1 xl:min-h-0 xl:items-stretch">
-            <div className="flex flex-col gap-4 min-w-0 xl:overflow-y-auto xl:min-h-0 xl:pr-1">
               <div className="bg-white p-4 rounded-xl shadow-sm border w-full flex flex-col items-start">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 mb-3 w-full">
                   <h3 className="text-base font-bold">3. Resumo</h3>
@@ -1720,6 +1612,31 @@ export default function TelaReunioes({
                     )}
                   </div>
                 )}
+                {ataEmEdicao && sugestaoGravacao && sugestaoGravacao.resumo && (
+                  <div className="w-full mb-3 rounded-lg border border-violet-200 bg-violet-50/60 p-2 text-sm text-slate-800">
+                    <p className="flex items-center gap-2 text-xs font-bold text-violet-900 mb-2">
+                      <Mic size={14} aria-hidden="true" /> Sugestão da gravação
+                    </p>
+                  <div className="flex flex-wrap items-start justify-between gap-2 bg-white rounded-lg border border-violet-100 p-2">
+                    <p className="flex-1 min-w-0 whitespace-pre-wrap">
+                      {sugestaoGravacao.resumo}
+                    </p>
+                    <button
+                      onClick={() => {
+                        const atual = String(reuniaoForm.resumo_geral || "").trim();
+                        setReuniaoForm({
+                          ...reuniaoForm,
+                          resumo_geral: atual ? `${atual}\n${sugestaoGravacao.resumo}` : sugestaoGravacao.resumo,
+                        });
+                        setSugestaoGravacao({ ...sugestaoGravacao, resumo: null });
+                      }}
+                      className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100 shrink-0"
+                    >
+                      Acrescentar ao resumo
+                    </button>
+                  </div>
+                  </div>
+                )}
                 <label className="block text-sm mb-1">Resumo Geral</label>
                 <textarea
                   rows={5}
@@ -1734,11 +1651,67 @@ export default function TelaReunioes({
                 ></textarea>
               </div>
 
-              <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4 items-stretch">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] gap-4 items-stretch">
                 <div className="bg-white p-4 rounded-xl shadow-sm border w-full flex flex-col items-start min-w-0">
                   <h3 className="text-base font-bold mb-3 border-b pb-2 w-full">
                     4. Ocorrências
                   </h3>
+                {ataEmEdicao && sugestaoGravacao && sugestaoGravacao.ocorrencias.length > 0 && (
+                  <div className="w-full mb-3 rounded-lg border border-violet-200 bg-violet-50/60 p-2 text-sm text-slate-800">
+                    <p className="flex items-center gap-2 text-xs font-bold text-violet-900 mb-2">
+                      <Mic size={14} aria-hidden="true" /> Sugestões da gravação
+                    </p>
+                  <div>
+                    <div className="flex items-center justify-end gap-2 mb-1">
+                      {sugestaoGravacao.ocorrencias.length > 1 && (
+                        <button
+                          onClick={() => {
+                            setListaOcorrencias([...listaOcorrencias, ...sugestaoGravacao.ocorrencias]);
+                            setSugestaoGravacao({ ...sugestaoGravacao, ocorrencias: [] });
+                          }}
+                          className="text-xs font-bold text-violet-800 hover:underline"
+                        >
+                          Adicionar todas
+                        </button>
+                      )}
+                    </div>
+                    {sugestaoGravacao.ocorrencias.map((oc: any, i: number) => (
+                      <div key={i} className="flex flex-wrap items-start justify-between gap-2 bg-white rounded-lg border border-violet-100 p-2 mb-1">
+                        <p className="flex-1 min-w-0">
+                          <span className="text-xs font-bold uppercase text-slate-500 mr-1">{labelOcorrencia(oc.tipo)}:</span>
+                          {oc.descricao}
+                        </p>
+                        <div className="flex gap-1 shrink-0">
+                          <button
+                            onClick={() => {
+                              setListaOcorrencias([...listaOcorrencias, { tipo: oc.tipo, descricao: oc.descricao }]);
+                              setSugestaoGravacao({
+                                ...sugestaoGravacao,
+                                ocorrencias: sugestaoGravacao.ocorrencias.filter((_: any, j: number) => j !== i),
+                              });
+                            }}
+                            className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100"
+                          >
+                            Adicionar
+                          </button>
+                          <button
+                            onClick={() =>
+                              setSugestaoGravacao({
+                                ...sugestaoGravacao,
+                                ocorrencias: sugestaoGravacao.ocorrencias.filter((_: any, j: number) => j !== i),
+                              })
+                            }
+                            className="text-xs px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                            title="Descartar a sugestão"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  </div>
+                )}
                   <div className="flex flex-col gap-2 w-full flex-1 min-h-0">
                     <div className="flex items-center gap-2 w-full">
                       <label className="text-xs text-slate-500 shrink-0">
@@ -1830,6 +1803,68 @@ export default function TelaReunioes({
                   <h3 className="text-base font-bold mb-3 border-b pb-2 w-full">
                     5. Gerar Tarefas
                   </h3>
+                {ataEmEdicao && sugestaoGravacao && sugestaoGravacao.tarefas.length > 0 && (
+                  <div className="w-full mb-3 rounded-lg border border-violet-200 bg-violet-50/60 p-2 text-sm text-slate-800">
+                    <p className="flex items-center gap-2 text-xs font-bold text-violet-900 mb-2">
+                      <Mic size={14} aria-hidden="true" /> Sugestões da gravação
+                    </p>
+                  <div>
+                    <span className="text-xs text-slate-600 block mb-1">
+                      Use para preencher o formulário abaixo; confira responsável e prazo antes de adicionar.
+                    </span>
+                    {sugestaoGravacao.tarefas.map((t: any, i: number) => {
+                      const resp = listaUsuarios.find((u: any) => u.id === t.id_responsavel);
+                      return (
+                        <div key={i} className="flex flex-wrap items-start justify-between gap-2 bg-white rounded-lg border border-violet-100 p-2 mb-1">
+                          <p className="flex-1 min-w-0">
+                            <span className="font-semibold">{t.titulo}</span>
+                            <span className="text-xs text-slate-500">
+                              {" "}· {resp ? resp.nome : "sem responsável"}
+                              {t.data_vencimento ? ` · ${formatarDataSegura(t.data_vencimento)}` : " · sem prazo"}
+                              {t.prioridade && t.prioridade !== "normal" ? ` · ${t.prioridade}` : ""}
+                            </span>
+                            {t.descricao && <span className="block text-xs text-slate-600">{t.descricao}</span>}
+                          </p>
+                          <div className="flex gap-1 shrink-0">
+                            <button
+                              onClick={() => {
+                                setNovaTarefa({
+                                  ...TAREFA_VAZIA,
+                                  titulo: t.titulo || "",
+                                  descricao: t.descricao || "",
+                                  data_vencimento: t.data_vencimento || "",
+                                  id_responsavel: resp ? t.id_responsavel : "",
+                                  prioridade: t.prioridade || "normal",
+                                });
+                                setSugestaoGravacao({
+                                  ...sugestaoGravacao,
+                                  tarefas: sugestaoGravacao.tarefas.filter((_: any, j: number) => j !== i),
+                                });
+                                setTimeout(() => refTituloTarefa.current?.focus(), 0);
+                              }}
+                              className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100"
+                            >
+                              Usar
+                            </button>
+                            <button
+                              onClick={() =>
+                                setSugestaoGravacao({
+                                  ...sugestaoGravacao,
+                                  tarefas: sugestaoGravacao.tarefas.filter((_: any, j: number) => j !== i),
+                                })
+                              }
+                              className="text-xs px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                              title="Descartar a sugestão"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  </div>
+                )}
                   <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px] gap-2 mb-2 w-full">
                     <div className="min-w-0">
                       <input
@@ -1982,9 +2017,30 @@ export default function TelaReunioes({
                   ))}
                 </div>
               </div>
+
+              <div className="bg-white p-4 rounded-xl shadow-sm border w-full flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-slate-600 min-w-0 flex-1 basis-60">
+                  {ataEmEdicao ? <>Editando <strong>{ataEmEdicao.nomeObra}</strong>.</> : "Confira os campos e salve a obra na ata."}
+                  {ataEmEdicao && sugestaoGravacao && (
+                    <span className="block text-xs text-violet-800">
+                      {sugestoesPendentes > 0
+                        ? `${sugestoesPendentes} ${sugestoesPendentes === 1 ? "sugestão da gravação ainda não usada será descartada" : "sugestões da gravação ainda não usadas serão descartadas"} ao salvar.`
+                        : "Todas as sugestões foram usadas ou descartadas. Salve a obra para concluir."}
+                    </span>
+                  )}
+                </p>
+                <button
+                  onClick={salvarReuniaoObra}
+                  disabled={salvarDesabilitado}
+                  className="bg-[#2A6377] text-white px-6 py-3 rounded-lg font-bold flex justify-center items-center gap-2 shadow-sm disabled:opacity-50 w-full sm:w-auto"
+                >
+                  {carregando ? <Loader2 className="animate-spin shrink-0" size={18} /> : <Save size={18} className="shrink-0" />}
+                  {ataEmEdicao ? "Salvar Alterações" : "Salvar Obra na Ata"}
+                </button>
+              </div>
             </div>
 
-            <div className="bg-white p-4 rounded-xl shadow-sm border flex flex-col min-w-0 xl:min-h-0 xl:h-full">
+            <div className={`bg-white p-4 rounded-xl shadow-sm border flex flex-col min-w-0 xl:h-[70vh] 2xl:sticky 2xl:top-2 2xl:h-[calc(100vh-3rem)] ${obrasNaAtaAtual.length > 0 ? "xl:col-start-2 xl:row-start-2 2xl:col-start-3 2xl:row-start-1" : ""}`}>
               {reuniaoForm.id_obra ? (
                 <>
                   <p className="text-xs text-slate-500 mb-2 truncate">
