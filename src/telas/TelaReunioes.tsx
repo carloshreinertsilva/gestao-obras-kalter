@@ -496,9 +496,62 @@ export default function TelaReunioes({
     setNovaOcorrencia({ tipo: "avanco", descricao: "" });
   };
 
+  // responsavel padrao das tarefas da ata = gestor da obra (decisao do Carlos em 14/12/2026); pode ser trocado
+  const idGestorObra: string = (() => {
+    const id = obrasLista.find((o) => o.id === reuniaoForm.id_obra)?.id_responsavel || "";
+    return listaUsuarios.some((u) => u.id === id) ? String(id) : "";
+  })();
+  const responsavelNovaTarefa: string = novaTarefa.id_responsavel || idGestorObra;
+  const nomeUsuario = (id: string) => listaUsuarios.find((u) => u.id === id)?.nome || "";
+
+  // sugestao da gravacao: entra direto na lista da ata (antes so preenchia o formulario, e a segunda apagava a primeira)
+  const responsavelSugestao = (t: any): string => t.responsavel_escolhido ?? idGestorObra;
+  const tarefaDaSugestao = (t: any) => ({
+    ...TAREFA_VAZIA,
+    titulo: t.titulo || "",
+    descricao: t.descricao || "",
+    data_vencimento: t.data_vencimento || "",
+    id_responsavel: responsavelSugestao(t),
+    nome_responsavel: nomeUsuario(responsavelSugestao(t)),
+    prioridade: t.prioridade || "normal",
+  });
+  const tarefasSugeridas: any[] = sugestaoGravacao?.tarefas ?? [];
+  const definirTarefasSugeridas = (tarefas: any[]) => setSugestaoGravacao((atual) => (atual ? { ...atual, tarefas } : atual));
+  const tirarTarefaSugerida = (i: number) => definirTarefasSugeridas(tarefasSugeridas.filter((_, j) => j !== i));
+  const mudarTarefaSugerida = (i: number, campos: any) =>
+    definirTarefasSugeridas(tarefasSugeridas.map((t, j) => (j === i ? { ...t, ...campos } : t)));
+  const adicionarTarefaSugerida = (i: number) => {
+    setListaTarefas([...listaTarefas, tarefaDaSugestao(tarefasSugeridas[i])]);
+    tirarTarefaSugerida(i);
+  };
+  const adicionarTodasTarefasSugeridas = () => {
+    const prontas = tarefasSugeridas.filter((t) => responsavelSugestao(t));
+    setListaTarefas([...listaTarefas, ...prontas.map(tarefaDaSugestao)]);
+    // sem responsavel (obra sem gestor) continua na sugestao para ser escolhido
+    definirTarefasSugeridas(tarefasSugeridas.filter((t) => !responsavelSugestao(t)));
+    if (prontas.length < tarefasSugeridas.length) onAviso("Escolha o responsável das tarefas que ficaram na sugestão.", "erro");
+  };
+  // leva uma tarefa para o formulario, sem apagar a que ja estiver sendo digitada nele
+  const editarNoFormulario = (tarefa: any): boolean => {
+    if (tarefaPendente()) {
+      onAviso("Há uma tarefa no formulário ainda não adicionada. Adicione ou limpe antes de editar outra.", "erro");
+      refTituloTarefa.current?.focus();
+      return false;
+    }
+    setNovaTarefa({
+      titulo: tarefa.titulo || "",
+      descricao: tarefa.descricao || "",
+      data_vencimento: tarefa.data_vencimento || "",
+      id_responsavel: tarefa.id_responsavel || "",
+      prioridade: tarefa.prioridade || "normal",
+    });
+    setTimeout(() => refTituloTarefa.current?.focus(), 0);
+    return true;
+  };
+
   const adicionarTarefa = () => {
     const faltaTitulo = !String(novaTarefa.titulo || "").trim();
-    const faltaResp = !novaTarefa.id_responsavel;
+    const faltaResp = !responsavelNovaTarefa;
     if (faltaTitulo || faltaResp) {
       setErrosCampos((prev) => ({
         ...prev,
@@ -508,11 +561,9 @@ export default function TelaReunioes({
       (faltaTitulo ? refTituloTarefa : refResponsavelTarefa).current?.focus();
       return;
     }
-    const nomeResp =
-      listaUsuarios.find((u) => u.id === novaTarefa.id_responsavel)?.nome || "";
     setListaTarefas([
       ...listaTarefas,
-      { ...novaTarefa, nome_responsavel: nomeResp },
+      { ...novaTarefa, id_responsavel: responsavelNovaTarefa, nome_responsavel: nomeUsuario(responsavelNovaTarefa) },
     ]);
     setNovaTarefa(TAREFA_VAZIA);
   };
@@ -558,7 +609,7 @@ export default function TelaReunioes({
           ? "uma ocorrência digitada que ainda não foi adicionada"
           : "uma tarefa digitada que ainda não foi adicionada";
     const faltaTitulo = temTar && !String(novaTarefa.titulo || "").trim();
-    const faltaResponsavel = temTar && !novaTarefa.id_responsavel;
+    const faltaResponsavel = temTar && !responsavelNovaTarefa;
     const tarefaIncompleta = faltaTitulo || faltaResponsavel;
     const adicionar = await confirmar({
       titulo: `Há ${oque}`,
@@ -584,7 +635,8 @@ export default function TelaReunioes({
             ...listaTarefas,
             {
               ...novaTarefa,
-              nome_responsavel: listaUsuarios.find((u) => u.id === novaTarefa.id_responsavel)?.nome || "",
+              id_responsavel: responsavelNovaTarefa,
+              nome_responsavel: nomeUsuario(responsavelNovaTarefa),
             },
           ]
         : listaTarefas;
@@ -1651,7 +1703,7 @@ export default function TelaReunioes({
                 ></textarea>
               </div>
 
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] gap-4 items-stretch">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] gap-4 items-start">
                 <div className="bg-white p-4 rounded-xl shadow-sm border w-full flex flex-col items-start min-w-0">
                   <h3 className="text-base font-bold mb-3 border-b pb-2 w-full">
                     4. Ocorrências
@@ -1805,64 +1857,86 @@ export default function TelaReunioes({
                   </h3>
                 {ataEmEdicao && sugestaoGravacao && sugestaoGravacao.tarefas.length > 0 && (
                   <div className="w-full mb-3 rounded-lg border border-violet-200 bg-violet-50/60 p-2 text-sm text-slate-800">
-                    <p className="flex items-center gap-2 text-xs font-bold text-violet-900 mb-2">
-                      <Mic size={14} aria-hidden="true" /> Sugestões da gravação
-                    </p>
-                  <div>
-                    <span className="text-xs text-slate-600 block mb-1">
-                      Use para preencher o formulário abaixo; confira responsável e prazo antes de adicionar.
-                    </span>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <p className="flex items-center gap-2 text-xs font-bold text-violet-900">
+                        <Mic size={14} aria-hidden="true" /> Sugestões da gravação
+                      </p>
+                      {sugestaoGravacao.tarefas.length > 1 && (
+                        <button
+                          onClick={adicionarTodasTarefasSugeridas}
+                          className="text-xs font-bold text-violet-800 hover:underline"
+                        >
+                          Adicionar todas ({sugestaoGravacao.tarefas.length})
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-600 mb-2">O responsável é o gestor da obra; troque se precisar.</p>
                     {sugestaoGravacao.tarefas.map((t: any, i: number) => {
-                      const resp = listaUsuarios.find((u: any) => u.id === t.id_responsavel);
+                      const idResp = responsavelSugestao(t);
+                      const citado = t.id_responsavel && t.id_responsavel !== idGestorObra ? nomeUsuario(t.id_responsavel) : "";
                       return (
-                        <div key={i} className="flex flex-wrap items-start justify-between gap-2 bg-white rounded-lg border border-violet-100 p-2 mb-1">
-                          <p className="flex-1 min-w-0">
-                            <span className="font-semibold">{t.titulo}</span>
-                            <span className="text-xs text-slate-500">
-                              {" "}· {resp ? resp.nome : "sem responsável"}
-                              {t.data_vencimento ? ` · ${formatarDataSegura(t.data_vencimento)}` : " · sem prazo"}
-                              {t.prioridade && t.prioridade !== "normal" ? ` · ${t.prioridade}` : ""}
-                            </span>
-                            {t.descricao && <span className="block text-xs text-slate-600">{t.descricao}</span>}
+                        <div key={i} className="bg-white rounded-lg border border-violet-100 p-2 mb-1.5">
+                          <p className="font-semibold">
+                            {t.titulo}
+                            {t.prioridade && t.prioridade !== "normal" && (
+                              <span className="text-xs font-normal text-slate-500"> · prioridade {t.prioridade}</span>
+                            )}
                           </p>
-                          <div className="flex gap-1 shrink-0">
-                            <button
-                              onClick={() => {
-                                setNovaTarefa({
-                                  ...TAREFA_VAZIA,
-                                  titulo: t.titulo || "",
-                                  descricao: t.descricao || "",
-                                  data_vencimento: t.data_vencimento || "",
-                                  id_responsavel: resp ? t.id_responsavel : "",
-                                  prioridade: t.prioridade || "normal",
-                                });
-                                setSugestaoGravacao({
-                                  ...sugestaoGravacao,
-                                  tarefas: sugestaoGravacao.tarefas.filter((_: any, j: number) => j !== i),
-                                });
-                                setTimeout(() => refTituloTarefa.current?.focus(), 0);
-                              }}
-                              className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100"
+                          {t.descricao && <p className="text-xs text-slate-600">{t.descricao}</p>}
+                          {citado && <p className="text-xs text-violet-800">Citado na gravação: {citado}</p>}
+                          <div className="flex flex-wrap items-center gap-2 mt-2">
+                            <select
+                              aria-label={`Responsável: ${t.titulo}`}
+                              className="border rounded-lg p-1.5 text-xs flex-1 min-w-[130px] outline-none focus:border-[#2A6377]"
+                              value={idResp}
+                              onChange={(e) => mudarTarefaSugerida(i, { responsavel_escolhido: e.target.value })}
                             >
-                              Usar
-                            </button>
-                            <button
-                              onClick={() =>
-                                setSugestaoGravacao({
-                                  ...sugestaoGravacao,
-                                  tarefas: sugestaoGravacao.tarefas.filter((_: any, j: number) => j !== i),
-                                })
-                              }
-                              className="text-xs px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
-                              title="Descartar a sugestão"
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                              <option value="">Atribuir a… *</option>
+                              {listaUsuarios.map((u) => (
+                                <option key={u.id} value={u.id}>
+                                  {u.nome}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="date"
+                              aria-label={`Prazo: ${t.titulo}`}
+                              className="border rounded-lg p-1.5 text-xs w-[130px] outline-none focus:border-[#2A6377]"
+                              value={t.data_vencimento || ""}
+                              onChange={(e) => mudarTarefaSugerida(i, { data_vencimento: e.target.value })}
+                            />
+                            <div className="flex gap-1 ml-auto">
+                              <button
+                                onClick={() => adicionarTarefaSugerida(i)}
+                                disabled={!idResp}
+                                title={idResp ? "Adicionar a tarefa à ata" : "Escolha o responsável"}
+                                className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100 disabled:opacity-50"
+                              >
+                                Adicionar
+                              </button>
+                              <button
+                                onClick={() => {
+                                  if (editarNoFormulario(tarefaDaSugestao(t))) tirarTarefaSugerida(i);
+                                }}
+                                className="text-xs px-2 py-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
+                                title="Editar o texto antes de adicionar"
+                                aria-label={`Editar antes de adicionar: ${t.titulo}`}
+                              >
+                                <Edit2 size={14} />
+                              </button>
+                              <button
+                                onClick={() => tirarTarefaSugerida(i)}
+                                className="text-xs px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                                title="Descartar a sugestão"
+                                aria-label={`Descartar a sugestão: ${t.titulo}`}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );
                     })}
-                  </div>
                   </div>
                 )}
                   <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px] gap-2 mb-2 w-full">
@@ -1920,7 +1994,7 @@ export default function TelaReunioes({
                         aria-label="Responsável pela tarefa (obrigatório)"
                         aria-required="true"
                         aria-invalid={!!errosCampos.responsavelTarefa}
-                        value={novaTarefa.id_responsavel}
+                        value={responsavelNovaTarefa}
                         onChange={(e) => {
                           limparErroCampo("responsavelTarefa");
                           setNovaTarefa({
@@ -1971,7 +2045,7 @@ export default function TelaReunioes({
                       className="flex flex-col sm:flex-row sm:justify-between sm:items-center bg-slate-50 p-2.5 mt-2 rounded border text-sm gap-2 w-full"
                     >
                       <div className="min-w-0">
-                        <span className="font-semibold block truncate">
+                        <span className="font-semibold block break-words">
                           {tar.titulo}
                         </span>
                         <div className="flex flex-wrap gap-2 text-xs text-gray-500 mt-1">
@@ -2001,6 +2075,18 @@ export default function TelaReunioes({
                           )}
                         </div>
                       </div>
+                      {!tar.id && (
+                        <button
+                          onClick={() => {
+                            if (editarNoFormulario(tar)) setListaTarefas(listaTarefas.filter((_, i) => i !== idx));
+                          }}
+                          className="text-slate-600 hover:text-slate-800 bg-white p-2 rounded shadow-sm border self-end sm:self-auto shrink-0 ml-auto"
+                          aria-label={`Editar tarefa: ${tar.titulo}`}
+                          title="Editar tarefa"
+                        >
+                          <Edit2 size={16} className="shrink-0" />
+                        </button>
+                      )}
                       <button
                         onClick={() =>
                           setListaTarefas(
