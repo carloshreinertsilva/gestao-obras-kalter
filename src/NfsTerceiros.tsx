@@ -1120,6 +1120,7 @@ const EVENTO: Record<string, string> = {
   lancada: "Lançada no ERP",
   paga: "Paga",
   lembrete: "Lembrete enviado",
+  fornecedor_alterado: "Fornecedor atualizado pelo pedido",
 };
 
 export function DetalheNfTerceiros({
