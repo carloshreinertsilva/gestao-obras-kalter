@@ -94,3 +94,9 @@ Aplicar um por vez, com ensaio em transacao desfeita antes, e regenerar `supabas
 - `p42_nfse_varias_scs.sql` - NFS-e pelo pedido com varias SCs (uma por projeto): `nfse_aprovar` aceita `nr_solicos`. Com uma
   SC nada muda. Aplicar depois do robo novo (`lancar_nfse_pedido.py`); o antigo recusa a nota. Ensaiado em transacao desfeita
   em 04/12/2026 com a nota 7 da Technorall. **Aplicada em 04/12/2026.**
+- `p48_sf_pendente_previsao.sql` - SF de produto sem verba de frete fica com o status `aguardando_previsao` ("Pendente:
+  aguardando previsão"): a conferencia da logistica fica salva, a SF sai da fila dela e `pendencia_previsao` guarda quem foi
+  avisado e quando. Quando a verba entra, `sf_concluir_pendentes` (gatilho em `sync_status`, a cada leitura do estoque)
+  confere o estoque e manda ao fiscal; sem estoque volta para a logistica com o motivo. Aplicar ANTES do app novo. Robo
+  nao muda. Ensaiado em transacao desfeita em 16/12/2026 (obra 2231). **Aplicada em 16/12/2026** (migracao `p48_sf_pendente_previsao`); `supabase/schema` ainda NAO regenerado.
+  Teste: `robo-sync-erp/tests/test_faturamento_banco.py` (so roda com o `.env` do servidor).

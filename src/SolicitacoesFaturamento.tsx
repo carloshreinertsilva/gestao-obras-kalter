@@ -51,6 +51,7 @@ import { VEICULOS } from "./Fretes";
 export type StatusSolicitacaoFaturamento =
   | "rascunho"
   | "aguardando_logistica"
+  | "aguardando_previsao" // p48: conferida pela logistica, sem verba de frete; segue sozinha ao fiscal quando a previsao entra
   | "devolvida"
   | "aguardando_fiscal"
   | "faturada_parcial"
@@ -86,9 +87,21 @@ export interface SolicitacaoFaturamento {
   nome_devolveu: string | null;
   motivo_cancelamento: string | null;
   faturado_em: string | null;
+  pendencia_previsao?: PendenciaPrevisao | null; // so com status aguardando_previsao
   id_frete: string | null; // frete da entrega (p37): criado ou escolhido na conferencia da logistica
   created_at: string;
   romaneios?: Pick<RomaneioSolicitacao, "numero_romaneio" | "situacao" | "erro">[]; // so nas listas (SELECT_LISTA)
+}
+
+// retrato do momento em que a SF ficou pendente: quem foi avisado, quando e quanto falta
+interface PendenciaPrevisao {
+  desde: string;
+  avisado_em: string | null;
+  avisados: string[];
+  frete: number;
+  familia: string;
+  valor: number;
+  disponivel: number;
 }
 
 interface ItemSolicitacao {
@@ -147,6 +160,7 @@ interface ItemDisponivel {
 const STATUS: Record<StatusSolicitacaoFaturamento, { rotulo: string; classe: string }> = {
   rascunho: { rotulo: "Rascunho", classe: "bg-slate-100 text-slate-600 border-slate-200" },
   aguardando_logistica: { rotulo: "Aguardando logística", classe: "bg-amber-50 text-amber-700 border-amber-200" },
+  aguardando_previsao: { rotulo: "Pendente: aguardando previsão", classe: "bg-orange-50 text-orange-800 border-orange-300" },
   devolvida: { rotulo: "Devolvida para ajuste", classe: "bg-red-50 text-red-700 border-red-200" },
   aguardando_fiscal: { rotulo: "Aguardando fiscal", classe: "bg-blue-50 text-blue-700 border-blue-200" },
   faturada_parcial: { rotulo: "Faturada em parte", classe: "bg-emerald-50 text-emerald-700 border-emerald-200" },
@@ -163,6 +177,8 @@ const EVENTO: Record<string, string> = {
   cancelada: "Cancelou",
   nf_vinculada: "NF emitida e ligada",
   lembrete: "Lembrete enviado",
+  frete_bloqueado: "Logística conferiu; pendente por falta de previsão de frete",
+  previsao_liberada: "Previsão liberada",
   romaneio_criado: "Romaneio gerado no ERP",
   romaneio_cancelado: "Romaneio cancelado no ERP",
   romaneio_erro: "Erro no romaneio",
@@ -177,7 +193,7 @@ const arred4 = (v: number) => Math.round(v * 10000) / 10000;
 const tipoTexto = (t: string) => (t === "produto" ? "Produto" : "Serviço");
 
 // SF ainda andando (alguem precisa agir)
-const SF_ABERTA: StatusSolicitacaoFaturamento[] = ["rascunho", "aguardando_logistica", "devolvida", "aguardando_fiscal", "faturada_parcial"];
+const SF_ABERTA: StatusSolicitacaoFaturamento[] = ["rascunho", "aguardando_logistica", "aguardando_previsao", "devolvida", "aguardando_fiscal", "faturada_parcial"];
 // desde quando a SF esta na etapa atual (cada passagem grava a sua data; updated_at muda tambem com lembretes)
 const desdeEtapaSf = (s: SolicitacaoFaturamento) => {
   switch (s.status) {
@@ -185,6 +201,8 @@ const desdeEtapaSf = (s: SolicitacaoFaturamento) => {
       return s.created_at;
     case "aguardando_logistica": // enviada, reenviada ou devolvida pelo fiscal para a logistica
       return maisRecente(s.enviado_em, s.devolvido_em) || s.created_at;
+    case "aguardando_previsao":
+      return s.pendencia_previsao?.desde || s.enviado_em || s.created_at;
     case "devolvida":
       return s.devolvido_em || s.enviado_em || s.created_at;
     case "aguardando_fiscal":
@@ -817,17 +835,22 @@ function ModalConferencia({
   onFeito: () => void;
 }) {
   const produto = solicitacao.tipo === "produto";
+  // pendente de previsao: ja foi conferida, entao a correcao abre com o que a logistica tinha informado
+  const pendente = solicitacao.status === "aguardando_previsao" ? solicitacao : null;
+  const txt = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(num(v)).replace(".", ","));
   const [qtd, setQtd] = useState<Record<number, string>>(() =>
-    Object.fromEntries(itens.map((i) => [i.sequencia, String(num(i.quantidade_solicitada)).replace(".", ",")])),
+    Object.fromEntries(itens.map((i) => [i.sequencia, txt(pendente ? i.quantidade_aprovada ?? 0 : num(i.quantidade_solicitada))])),
   );
   const [transportadoras, setTransportadoras] = useState<{ codigo: number; nome: string; cidade: string | null; uf: string | null }[]>([]);
-  const [codTransp, setCodTransp] = useState<string>("");
-  const [pesoBruto, setPesoBruto] = useState("");
-  const [pesoLiquido, setPesoLiquido] = useState("");
+  const [codTransp, setCodTransp] = useState<string>(pendente?.codigo_transportadora ? String(pendente.codigo_transportadora) : "");
+  const [pesoBruto, setPesoBruto] = useState(txt(pendente?.peso_bruto));
+  const [pesoLiquido, setPesoLiquido] = useState(txt(pendente?.peso_liquido));
   // volumes por item, como no romaneio do ERP; o total do romaneio e a soma
-  const [volumes, setVolumes] = useState<Record<number, string>>({});
-  const [especie, setEspecie] = useState("");
-  const [obs, setObs] = useState("");
+  const [volumes, setVolumes] = useState<Record<number, string>>(() =>
+    pendente ? Object.fromEntries(itens.map((i) => [i.sequencia, txt(i.volumes)])) : {},
+  );
+  const [especie, setEspecie] = useState(pendente?.especie_volumes || "");
+  const [obs, setObs] = useState(pendente?.observacao_logistica || "");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [sujo, setSujo] = useState(false);
@@ -835,7 +858,7 @@ function ModalConferencia({
   const { confirmar } = useDialogos();
 
   // frete da entrega (p37): a logistica informa veiculo e valor; o banco compara com a verba da .510 da obra.
-  // Sem verba a SF nao e liberada e o gestor e os assistentes sao avisados (frete_avaliar).
+  // Sem verba a SF fica pendente (p48), o gestor e os assistentes sao avisados e ela segue sozinha quando a previsao entrar.
   const [veiculo, setVeiculo] = useState("");
   const [valorFrete, setValorFrete] = useState("");
   const [freteExistente, setFreteExistente] = useState(""); // id de um frete ja liberado da obra (mesmo caminhao)
@@ -843,7 +866,6 @@ function ModalConferencia({
   const [verba, setVerba] = useState<number | null>(null);
   const [cidadeObra, setCidadeObra] = useState<number | null>(null);
   const [sugestoesFrete, setSugestoesFrete] = useState<SugestaoFrete[] | null>(null);
-  const [bloqueado, setBloqueado] = useState("");
 
   useEffect(() => {
     if (!produto) return;
@@ -1084,8 +1106,8 @@ function ModalConferencia({
                 </span>
                 {semVerba && (
                   <span className="block mt-1 text-red-700 font-semibold">
-                    O frete passa da verba disponível: a SF não será liberada e o gestor e os assistentes da obra serão avisados para pedir
-                    aumento ou transferência de verba.
+                    O frete passa da verba disponível. Sua conferência fica salva, a SF fica pendente aguardando previsão e o gestor e os
+                    assistentes da obra são avisados. Quando a previsão entrar, ela segue sozinha para o fiscal.
                   </span>
                 )}
                 <span className="block">
@@ -1097,13 +1119,12 @@ function ModalConferencia({
             {!semVerba && <span className="block mt-2">A solicitação segue para o fiscal emitir a NF.</span>}
           </>
         ),
-        rotuloConfirmar: semVerba ? "Registrar o frete e avisar o gestor" : "Aprovar e enviar ao fiscal",
+        rotuloConfirmar: semVerba ? "Concluir e avisar o gestor" : "Aprovar e enviar ao fiscal",
         rotuloCancelar: "Voltar",
       }))
     )
       return;
     setEnviando(true);
-    setBloqueado("");
     const { data, error } = await supabase.rpc("faturamento_logistica_aprovar", {
       p_id: solicitacao.id,
       p_itens: itens.map((i) => ({ sequencia: i.sequencia, quantidade: qtdNum(i), volumes: produto ? volNum(i) : null })),
@@ -1119,9 +1140,10 @@ function ModalConferencia({
     setEnviando(false);
     if (error) return setErro(mensagemErro(error));
     if (data === "frete_bloqueado") {
-      const msg = `Sem verba de frete na ${solicitacao.codigo_obra}.510 para ${formatarMoeda(n(valorFrete))}. A SF ${solicitacao.numero} continua com a logística; o gestor e os assistentes da obra foram avisados para pedir verba. Quando a verba entrar, aprove de novo.`;
-      setBloqueado(msg);
-      aviso.erro(msg);
+      aviso.sucesso(
+        `Sua parte está concluída. A SF ${solicitacao.numero} ficou pendente aguardando previsão de frete e o gestor da obra foi avisado.`,
+      );
+      onFeito();
       return;
     }
     aviso.sucesso(
@@ -1149,7 +1171,7 @@ function ModalConferencia({
             onClick={aprovar}
             className="px-4 py-2 rounded-lg bg-emerald-700 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60"
           >
-            {enviando ? <Loader2 className="animate-spin" size={16} /> : <CheckCircle2 size={16} />} Aprovar e enviar ao fiscal
+            {enviando ? <Loader2 className="animate-spin" size={16} /> : <CheckCircle2 size={16} />} {semVerba ? "Concluir e avisar o gestor" : "Aprovar e enviar ao fiscal"}
           </button>
         </>
       }
@@ -1421,10 +1443,10 @@ function ModalConferencia({
                 )}
                 {semVerba && (
                   <p className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2">
-                    O valor passa da verba de frete disponível. Sem verba, a SF não é liberada e o gestor e os assistentes da obra são avisados.
+                    O valor passa da verba de frete disponível. Ao concluir, a SF fica pendente aguardando previsão e o gestor e os assistentes
+                    da obra são avisados.
                   </p>
                 )}
-                {bloqueado && <p className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 font-semibold">{bloqueado}</p>}
               </div>
             </div>
           ) : (
@@ -1569,9 +1591,9 @@ export function DetalheSolicitacaoFaturamento({
   const destinoDevolucao = sol.tipo === "servico" ? "ao solicitante" : "à logística";
   const souSolicitante = sol.id_solicitante === usuario?.id;
   const podeEditar = (souSolicitante || podeSolicitar) && ["rascunho", "devolvida"].includes(sol.status);
-  const podeCancelar = (souSolicitante || podeSolicitar) && ["rascunho", "devolvida", "aguardando_logistica", "aguardando_fiscal"].includes(sol.status);
+  const podeCancelar = (souSolicitante || podeSolicitar) && ["rascunho", "devolvida", "aguardando_logistica", "aguardando_previsao", "aguardando_fiscal"].includes(sol.status);
   const atrasada =
-    ["aguardando_logistica", "aguardando_fiscal"].includes(sol.status) && sol.data_desejada && sol.data_desejada < new Date().toISOString().slice(0, 10);
+    ["aguardando_logistica", "aguardando_previsao", "aguardando_fiscal"].includes(sol.status) && sol.data_desejada && sol.data_desejada < new Date().toISOString().slice(0, 10);
 
   // edicao e conferencia abrem no lugar do detalhe (uma janela por vez: Esc e foco ficam na janela da frente)
   if (editando || conferindo)
@@ -1667,6 +1689,35 @@ export function DetalheSolicitacaoFaturamento({
                 </button>
               </>
             )}
+            {sol.status === "aguardando_previsao" && ehAprovador && (
+              <>
+                <button
+                  disabled={ocupado}
+                  onClick={() =>
+                    comMotivo("faturamento_devolver", "Motivo da devolução ao solicitante", `SF ${sol.numero} devolvida ao solicitante.`, {
+                      rotuloConfirmar: "Devolver ao solicitante",
+                    })
+                  }
+                  className="px-3 py-2 rounded-lg border text-slate-700 flex items-center justify-center gap-1.5 text-sm"
+                >
+                  <RotateCcw size={15} /> Devolver ao solicitante
+                </button>
+                <button
+                  onClick={() => setConferindo(true)}
+                  className="px-3 py-2 rounded-lg border text-slate-700 flex items-center justify-center gap-1.5 text-sm"
+                >
+                  <Truck size={15} /> Corrigir conferência ou frete
+                </button>
+              </>
+            )}
+            {sol.status === "aguardando_previsao" && podeSolicitar && (
+              <a
+                href={`/obras/${sol.codigo_obra}/previsoes`}
+                className="px-4 py-2 rounded-lg bg-[#2A6377] text-white font-bold text-sm flex items-center justify-center gap-1.5"
+              >
+                Solicitar previsão
+              </a>
+            )}
             {sol.status === "aguardando_fiscal" && (ehFiscal || ehAprovador) && (
               <button
                 disabled={ocupado}
@@ -1712,6 +1763,7 @@ export function DetalheSolicitacaoFaturamento({
           )}
         </div>
       </div>
+        {sol.status === "aguardando_previsao" && <AvisoPendentePrevisao sol={sol} logistica={ehAprovador} />}
         {sol.motivo_devolucao && ["devolvida", "aguardando_logistica"].includes(sol.status) && (
           <p className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2">
             <b>Devolvida por {sol.nome_devolveu}:</b> {sol.motivo_devolucao}
@@ -1824,8 +1876,10 @@ export function DetalheSolicitacaoFaturamento({
               <p className="whitespace-pre-wrap">{sol.observacao}</p>
             </Bloco>
           )}
-          {aprovou && (
-            <Bloco titulo={`Logística · ${sol.nome_aprovador} · ${fmtDataHora(sol.aprovado_em)}`} icone={<Truck size={14} />}>
+          {(aprovou || sol.status === "aguardando_previsao") && (
+            <Bloco
+              titulo={`Logística · ${sol.nome_aprovador} · ${fmtDataHora(sol.status === "aguardando_previsao" ? sol.pendencia_previsao?.desde ?? null : sol.aprovado_em)}`}
+              icone={<Truck size={14} />}>
               {sol.tipo === "produto" ? (
                 <p>
                   <b>{sol.transportadora}</b>
@@ -1908,6 +1962,37 @@ export function DetalheSolicitacaoFaturamento({
   );
 }
 
+// SF conferida e parada por falta de previsao de frete: diz com quem esta, quem foi avisado e o que acontece depois
+function AvisoPendentePrevisao({ sol, logistica }: { sol: SolicitacaoFaturamento; logistica: boolean }) {
+  const p = sol.pendencia_previsao;
+  return (
+    <div className="text-sm bg-orange-50 border border-orange-300 text-orange-900 rounded-lg px-3 py-2 space-y-1">
+      <p className="font-bold">
+        {logistica ? "A parte da logística está concluída. " : ""}Pendente com o gestor da obra: falta previsão de frete.
+      </p>
+      {p && (
+        <>
+          <p>
+            Frete {p.frete} de <b>{formatarMoeda(p.valor)}</b> · disponível na {p.familia}: {formatarMoeda(p.disponivel)} · falta{" "}
+            <b>{formatarMoeda(Math.max(num(p.valor) - num(p.disponivel), 0))}</b>
+          </p>
+          <p>
+            {p.avisados.length ? (
+              <>
+                <b>Aviso enviado</b>
+                {p.avisado_em ? ` em ${fmtDataHora(p.avisado_em)}` : ""} para {p.avisados.join(", ")}.
+              </>
+            ) : (
+              <b>A obra não tem gestor ativo no app: ninguém foi avisado. Peça ao administrador para definir o responsável.</b>
+            )}
+          </p>
+        </>
+      )}
+      <p>Quando a previsão entrar no ERP, a solicitação segue sozinha para o fiscal em alguns minutos. Não é preciso aprovar de novo.</p>
+    </div>
+  );
+}
+
 const Bloco = ({ titulo, icone, children }: { titulo: string; icone?: React.ReactNode; children: React.ReactNode }) => (
   <div className="border rounded-lg p-3">
     <p className="text-xs font-bold uppercase text-slate-500 mb-1 flex items-center gap-1">
@@ -1956,7 +2041,7 @@ function TabelaSolicitacoes({
     {/* celular: cartoes */}
     <ul className="md:hidden divide-y">
       {lista.map((s) => {
-        const atrasada = ["aguardando_logistica", "aguardando_fiscal"].includes(s.status) && s.data_desejada && s.data_desejada < hoje;
+        const atrasada = ["aguardando_logistica", "aguardando_previsao", "aguardando_fiscal"].includes(s.status) && s.data_desejada && s.data_desejada < hoje;
         return (
           <li key={s.id}>
             <button type="button" onClick={() => onAbrir(s.id)} className="w-full text-left px-3 py-3 hover:bg-slate-50 active:bg-slate-100">
@@ -2005,7 +2090,7 @@ function TabelaSolicitacoes({
         </thead>
         <tbody>
           {lista.map((s) => {
-            const atrasada = ["aguardando_logistica", "aguardando_fiscal"].includes(s.status) && s.data_desejada && s.data_desejada < hoje;
+            const atrasada = ["aguardando_logistica", "aguardando_previsao", "aguardando_fiscal"].includes(s.status) && s.data_desejada && s.data_desejada < hoje;
             return (
               <tr key={s.id} {...linhaClicavel(() => onAbrir(s.id))} className="border-t hover:bg-slate-50 cursor-pointer">
                 <td className="px-3 py-2 font-bold text-[#2A6377]">SF {s.numero}</td>
@@ -2141,8 +2226,9 @@ export function SolicitacoesFaturamentoObra({
 
 // Tela geral (menu "Faturamento"): fila da logistica e do fiscal + historico de todas as obras
 const FILTROS: [string, string, StatusSolicitacaoFaturamento[] | null][] = [
-  ["andamento", "Em andamento", ["aguardando_logistica", "aguardando_fiscal", "devolvida", "faturada_parcial"]],
+  ["andamento", "Em andamento", ["aguardando_logistica", "aguardando_previsao", "aguardando_fiscal", "devolvida", "faturada_parcial"]],
   ["logistica", "Aguardando logística", ["aguardando_logistica"]],
+  ["previsao", "Pendentes de previsão", ["aguardando_previsao"]],
   ["fiscal", "Aguardando fiscal", ["aguardando_fiscal"]],
   ["faturadas", "Faturadas", ["faturada", "faturada_parcial"]],
   ["todas", "Todas", null],
@@ -2217,10 +2303,11 @@ export function TelaFaturamento({
           a obra na aba Faturamento.
         </p>
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {(
           [
             ["Aguardando logística", conta(["aguardando_logistica"]), "text-amber-700", "logistica"],
+            ["Pendentes de previsão", conta(["aguardando_previsao"]), "text-orange-700", "previsao"],
             ["Aguardando fiscal", conta(["aguardando_fiscal"]), "text-blue-700", "fiscal"],
             ["Devolvidas", conta(["devolvida"]), "text-red-600", "andamento"],
             ["Faturadas em parte", conta(["faturada_parcial"]), "text-emerald-700", "faturadas"],
