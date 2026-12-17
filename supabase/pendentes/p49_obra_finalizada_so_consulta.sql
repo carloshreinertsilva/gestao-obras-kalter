@@ -1,4 +1,4 @@
--- p49 (17/12/2026): PROPOSTA, NAO APLICADA e NAO ENSAIADA. Obra finalizada = so consulta tambem no banco.
+-- p49 (17/12/2026): PROPOSTA, ENSAIADA em transacao desfeita em 17/12/2026, NAO APLICADA. Obra finalizada = so consulta tambem no banco.
 -- Hoje a trava existe so na tela (src/obraFinalizada.ts): as politicas e funcoes nao olham o status da obra.
 -- Vale so para pedido do app (JWT authenticated), inclusive dentro de funcao security definer. O robo conecta direto,
 -- sem JWT, e continua gravando parcelas, faturamento, rentabilidade etc. da obra finalizada.
@@ -13,8 +13,10 @@
 -- Excecoes decididas pelo Carlos em 17/12/2026 (iguais as da tela): mudar a fase garantia ainda nao concluida e o
 -- documento ainda nao concluido, e incluir arquivo de documento (anexar ja conclui o documento, e no envio de varios os
 -- seguintes chegam com ele concluido; por isso o arquivo novo passa sempre).
--- Ensaiar antes em transacao desfeita: gestor recusado na finalizada e aceito na em andamento; robo (sem JWT) aceito;
--- finalizar_obra_pmis funcionando; fiscal concluindo SF e NF que ja estavam na fila.
+-- Ensaio (17/12/2026): gestor recusado na 2059 e aceito na 2095; garantia, documento pendente e arquivo novo aceitos na
+-- 2059; sem JWT (como o robo) aceito; fiscal devolve NF e SF de obra recem-finalizada, gestor cancela a devolvida mas nao
+-- reenvia; finalizar_obra_pmis funciona.
+-- Nao coberto: reenviar_solicitacao_previsao (simular de novo uma previsao com erro) e update e continua aceito.
 
 create or replace function public.trava_obra_finalizada()
 returns trigger

@@ -100,6 +100,6 @@ Aplicar um por vez, com ensaio em transacao desfeita antes, e regenerar `supabas
   confere o estoque e manda ao fiscal; sem estoque volta para a logistica com o motivo. Aplicar ANTES do app novo. Robo
   nao muda. Ensaiado em transacao desfeita em 16/12/2026 (obra 2231). **Aplicada em 16/12/2026** (migracao `p48_sf_pendente_previsao`); `supabase/schema` ainda NAO regenerado.
   Teste: `robo-sync-erp/tests/test_faturamento_banco.py` (so roda com o `.env` do servidor).
-- `p49_obra_finalizada_so_consulta.sql` - **PROPOSTA, NAO APLICADA e NAO ENSAIADA** (17/12/2026). Obra finalizada so
+- `p49_obra_finalizada_so_consulta.sql` - **PROPOSTA, ENSAIADA e NAO APLICADA** (17/12/2026). Obra finalizada so
   consulta tambem no banco: gatilho recusa a escrita vinda do app; o robo (sem JWT) segue gravando. Hoje a trava e so na
-  tela. Garantia e documentos pendentes seguem liberados (decisao do Carlos). Antes: ensaiar em transacao desfeita.
+  tela. Garantia e documentos pendentes seguem liberados (decisao do Carlos). Ensaiada em transacao desfeita em 17/12/2026; falta o OK do Carlos para aplicar.
