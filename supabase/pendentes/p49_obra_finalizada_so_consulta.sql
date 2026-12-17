@@ -1,0 +1,72 @@
+-- p49 (17/12/2026): PROPOSTA, NAO APLICADA e NAO ENSAIADA. Obra finalizada = so consulta tambem no banco.
+-- Hoje a trava existe so na tela (src/obraFinalizada.ts): as politicas e funcoes nao olham o status da obra.
+-- Vale so para pedido do app (JWT authenticated), inclusive dentro de funcao security definer. O robo conecta direto,
+-- sem JWT, e continua gravando parcelas, faturamento, rentabilidade etc. da obra finalizada.
+-- Escrita feita por outro gatilho (pg_trigger_depth > 1) passa: e consequencia de algo ja aceito.
+-- Cancelada fica de fora: segue como sempre foi.
+-- Fora da trava, de proposito:
+--   * filas ja abertas (SF, NF de terceiros, previsao, frete): fiscal, financeiro e logistica concluem o que estava na fila;
+--     so entra nada novo nem reenvio de devolvida/rascunho;
+--   * tarefas: so nao cria; concluir/cancelar a que ficou aberta continua possivel pela tela Tarefas;
+--   * reunioes (ata pode ter varias obras) e a propria tabela obras (cadastro);
+--   * arquivos no Storage: a linha do anexo e recusada, o arquivo em si nao.
+-- DECISAO DO CARLOS antes de aplicar: liberar ou nao documentos_projeto(+_arquivos) e cronograma_obra (encerrar a
+-- fase garantia) depois da finalizacao. Para liberar, tirar a tabela da lista abaixo E soltar a acao na tela.
+-- Ensaiar antes em transacao desfeita: gestor recusado na finalizada e aceito na em andamento; robo (sem JWT) aceito;
+-- finalizar_obra_pmis funcionando; fiscal concluindo SF e NF que ja estavam na fila.
+
+create or replace function public.trava_obra_finalizada()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare v_obras uuid[];
+begin
+  if auth.role() is distinct from 'authenticated' or pg_trigger_depth() > 1 then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+  -- filas: no update so recusa o reenvio do que estava devolvido ou em rascunho (cancelar pode)
+  if tg_argv[0] = 'fila' and tg_op = 'UPDATE' then
+    if not (old.status in ('devolvida', 'rascunho') and new.status not in ('devolvida', 'rascunho', 'cancelada')) then
+      return new;
+    end if;
+  end if;
+  if tg_op <> 'INSERT' then v_obras := array_append(v_obras, old.id_obra); end if;
+  if tg_op <> 'DELETE' then v_obras := array_append(v_obras, new.id_obra); end if;
+  if exists (select 1 from public.obras where id = any(v_obras) and status = 'finalizada') then
+    raise exception 'Obra finalizada: só consulta.' using errcode = 'P0001';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end $$;
+revoke all on function public.trava_obra_finalizada() from public, anon, authenticated;
+
+do $$
+declare t text;
+begin
+  -- dados da obra: nada entra, muda ou sai
+  foreach t in array array['diario_obra', 'ocorrencias', 'cronograma_obra', 'obra_avancos', 'documentos_projeto',
+    'documentos_projeto_arquivos', 'obra_anexos', 'parcelas_cliente', 'faturamentos', 'obra_faturamento_familias',
+    'obra_faturamento_grupos', 'obra_faturamento_previsoes', 'obra_faturamento_realizados', 'exportacao_processos']
+  loop
+    execute format('drop trigger if exists a_trava_obra_finalizada on public.%I', t);
+    execute format('create trigger a_trava_obra_finalizada before insert or update or delete on public.%I
+      for each row execute function public.trava_obra_finalizada(''dados'')', t);
+  end loop;
+  -- filas com devolucao: nada novo nem reenvio
+  foreach t in array array['nfs_terceiros', 'solicitacoes_faturamento']
+  loop
+    execute format('drop trigger if exists a_trava_obra_finalizada on public.%I', t);
+    execute format('create trigger a_trava_obra_finalizada before insert or update on public.%I
+      for each row execute function public.trava_obra_finalizada(''fila'')', t);
+  end loop;
+  -- so nao entra nada novo
+  foreach t in array array['solicitacoes_previsao', 'fretes', 'tarefas']
+  loop
+    execute format('drop trigger if exists a_trava_obra_finalizada on public.%I', t);
+    execute format('create trigger a_trava_obra_finalizada before insert on public.%I
+      for each row execute function public.trava_obra_finalizada(''nova'')', t);
+  end loop;
+end $$;
+
+-- Desfazer: drop function public.trava_obra_finalizada() cascade;

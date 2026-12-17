@@ -16,6 +16,8 @@ interface Props {
   valorVendido: number | null;
   obra?: Obra | null;
   usuario?: Usuario | null;
+  // obra finalizada: sem pedir previsao
+  somenteConsulta?: boolean;
 }
 
 type Coluna =
@@ -48,7 +50,8 @@ const CelulaValor = ({
   </td>
 );
 
-export default function RentabilidadeProjeto({ familias, valorVendido, obra, usuario }: Props) {
+export default function RentabilidadeProjeto({ familias, valorVendido, obra, usuario, somenteConsulta = false }: Props) {
+  const podeSolicitar = podeSolicitarPrevisao(usuario) && !somenteConsulta;
   const [aba, setAba] = useState<"tabela" | "grafico">("tabela");
   const [solicitando, setSolicitando] = useState(false);
   const [familiaSolicitar, setFamiliaSolicitar] = useState<string | undefined>(undefined);
@@ -314,7 +317,7 @@ export default function RentabilidadeProjeto({ familias, valorVendido, obra, usu
             </button>
           ))}
         </div>
-        {obra && podeSolicitarPrevisao(usuario) && (
+        {obra && podeSolicitar && (
           <button
             onClick={() => {
               setFamiliaSolicitar(undefined);
@@ -345,7 +348,7 @@ export default function RentabilidadeProjeto({ familias, valorVendido, obra, usu
           itens={itensSma.filter((i) => i.codigo_projeto === familiaItens)}
           onFechar={() => setFamiliaItens(null)}
           onSolicitar={
-            obra && podeSolicitarPrevisao(usuario)
+            obra && podeSolicitar
               ? () => {
                   setFamiliaSolicitar(familiaItens);
                   setFamiliaItens(null);

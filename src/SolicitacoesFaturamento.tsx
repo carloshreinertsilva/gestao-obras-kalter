@@ -1495,12 +1495,15 @@ export function DetalheSolicitacaoFaturamento({
   id,
   usuario,
   podeSolicitar,
+  somenteConsulta = false,
   onFechar,
   onAlterada,
 }: {
   id: string;
   usuario: Usuario | null;
   podeSolicitar: boolean;
+  // obra finalizada, vista pelo painel dela: so ler e imprimir
+  somenteConsulta?: boolean;
   onFechar: () => void;
   onAlterada: () => void;
 }) {
@@ -1585,11 +1588,11 @@ export function DetalheSolicitacaoFaturamento({
     );
 
   const aprovou = sol.aprovado_em !== null;
-  const ehAprovador = Boolean(usuario?.aprova_faturamento);
-  const ehFiscal = usuario?.perfil === "fiscal";
+  const ehAprovador = !somenteConsulta && Boolean(usuario?.aprova_faturamento);
+  const ehFiscal = !somenteConsulta && usuario?.perfil === "fiscal";
   // servico nao passa pela logistica (p36): o fiscal devolve direto ao solicitante
   const destinoDevolucao = sol.tipo === "servico" ? "ao solicitante" : "à logística";
-  const souSolicitante = sol.id_solicitante === usuario?.id;
+  const souSolicitante = !somenteConsulta && sol.id_solicitante === usuario?.id;
   const podeEditar = (souSolicitante || podeSolicitar) && ["rascunho", "devolvida"].includes(sol.status);
   const podeCancelar = (souSolicitante || podeSolicitar) && ["rascunho", "devolvida", "aguardando_logistica", "aguardando_previsao", "aguardando_fiscal"].includes(sol.status);
   const atrasada =
@@ -2127,11 +2130,13 @@ export function SolicitacoesFaturamentoObra({
   codigoObra,
   usuario,
   podeSolicitar,
+  somenteConsulta = false,
 }: {
   idObra: string;
   codigoObra: string;
   usuario: Usuario | null;
   podeSolicitar: boolean;
+  somenteConsulta?: boolean;
 }) {
   const [lista, setLista] = useState<SolicitacaoFaturamento[] | null>(null);
   const [novo, setNovo] = useState<"produto" | "servico" | null>(null);
@@ -2216,6 +2221,7 @@ export function SolicitacoesFaturamentoObra({
           id={aberto}
           usuario={usuario}
           podeSolicitar={podeSolicitar}
+          somenteConsulta={somenteConsulta}
           onFechar={() => setAberto(null)}
           onAlterada={carregar}
         />

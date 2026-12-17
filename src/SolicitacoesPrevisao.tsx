@@ -672,19 +672,22 @@ export function CartaoSolicitacao({
   s,
   usuario,
   mostrarObra = true,
+  somenteConsulta = false,
   onAtualizar,
 }: {
   s: SolicitacaoPrevisao;
   usuario: Usuario | null;
   mostrarObra?: boolean;
+  // obra finalizada, vista pelo painel dela: sem aprovar, cancelar nem desfazer
+  somenteConsulta?: boolean;
   onAtualizar: () => void;
 }) {
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState("");
   const [recusando, setRecusando] = useState(false);
   const [motivo, setMotivo] = useState("");
-  const aprovador = Boolean(usuario?.aprova_previsao);
-  const ehSolicitante = usuario?.id === s.id_solicitante;
+  const aprovador = !somenteConsulta && Boolean(usuario?.aprova_previsao);
+  const ehSolicitante = !somenteConsulta && usuario?.id === s.id_solicitante;
   const st = STATUS[s.status] || STATUS.simulando;
   const aviso = useAviso();
   const { confirmar } = useDialogos();
@@ -965,6 +968,7 @@ export function PainelSolicitacoes({
   recarregar,
   destaque,
   onLimparDestaque,
+  somenteConsulta = false,
 }: {
   usuario: Usuario | null;
   idObra?: string;
@@ -973,6 +977,7 @@ export function PainelSolicitacoes({
   // solicitacao aberta pelo endereco /previsoes/<id> (link do e-mail de aprovacao)
   destaque?: string | null;
   onLimparDestaque?: () => void;
+  somenteConsulta?: boolean;
 }) {
   const [lista, setLista] = useState<SolicitacaoPrevisao[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -1084,7 +1089,7 @@ export function PainelSolicitacoes({
             )}
           </div>
           {destacada ? (
-            <CartaoSolicitacao s={destacada} usuario={usuario} mostrarObra={!idObra} onAtualizar={buscar} />
+            <CartaoSolicitacao s={destacada} usuario={usuario} mostrarObra={!idObra} somenteConsulta={somenteConsulta} onAtualizar={buscar} />
           ) : (
             <p className="text-sm text-slate-500 bg-white border rounded-xl p-4">
               Solicitação não encontrada. Ela pode ter sido cancelada ou você não tem acesso a ela.
@@ -1136,7 +1141,7 @@ export function PainelSolicitacoes({
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
           {visiveis.map((s) => (
-            <CartaoSolicitacao key={s.id} s={s} usuario={usuario} mostrarObra={!idObra} onAtualizar={buscar} />
+            <CartaoSolicitacao key={s.id} s={s} usuario={usuario} mostrarObra={!idObra} somenteConsulta={somenteConsulta} onAtualizar={buscar} />
           ))}
         </div>
       )}
@@ -1146,7 +1151,7 @@ export function PainelSolicitacoes({
 
 // ---------------------------------------------------------------- aba Previsoes (dentro da obra)
 
-export function AbaPrevisoes({ obra, usuario }: { obra: ObraBasica; usuario: Usuario | null }) {
+export function AbaPrevisoes({ obra, usuario, somenteConsulta = false }: { obra: ObraBasica; usuario: Usuario | null; somenteConsulta?: boolean }) {
   const [familias, setFamilias] = useState<FamiliaPrevisao[]>([]);
   const [modal, setModal] = useState<{ aberto: boolean; familia?: string }>({ aberto: false });
   const [recarregar, setRecarregar] = useState(0);
@@ -1172,7 +1177,7 @@ export function AbaPrevisoes({ obra, usuario }: { obra: ObraBasica; usuario: Usu
     (f) => Math.abs(Number(f.previsoes_em_aberto || 0)) >= 0.005 || (f.nivel_alerta && f.nivel_alerta !== "ok"),
   );
   const total = lista.reduce((acc, f) => acc + Number(f.previsoes_em_aberto || 0), 0);
-  const pode = podeSolicitarPrevisao(usuario);
+  const pode = podeSolicitarPrevisao(usuario) && !somenteConsulta;
 
   return (
     <div className="space-y-6">
@@ -1254,7 +1259,7 @@ export function AbaPrevisoes({ obra, usuario }: { obra: ObraBasica; usuario: Usu
         </div>
       </div>
 
-      <PainelSolicitacoes usuario={usuario} idObra={obra.id} titulo="Solicitações desta obra" recarregar={recarregar} />
+      <PainelSolicitacoes usuario={usuario} idObra={obra.id} titulo="Solicitações desta obra" recarregar={recarregar} somenteConsulta={somenteConsulta} />
 
       {modal.aberto && (
         <ModalSolicitarPrevisao

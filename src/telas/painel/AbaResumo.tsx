@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { CronogramaObra, DocumentoProjeto, Obra, ObraRentabilidadeFamilia } from "../../types";
 import { supabase } from "../../supabase";
+import { obraSomenteConsulta } from "../../obraFinalizada";
 import {
   AREAS_SAUDE,
   EXPLICACAO_SAUDE,
@@ -331,8 +332,10 @@ export default function AbaResumo({
 
   // ---------- contas ----------
   const indicadores = dadosDe(saudeSt);
-  const saude = useMemo(() => (indicadores ? avaliarSaude(indicadores) : null), [indicadores]);
-  const prazo = prazoEntrega(obraEcoSelecionada.data_previsao_fim, hoje);
+  // finalizada: "atrasada ha X dias" e alerta de prazo nao fazem mais sentido (nem aqui nem no relatorio)
+  const finalizada = obraSomenteConsulta(obraEcoSelecionada);
+  const saude = useMemo(() => (indicadores && !finalizada ? avaliarSaude(indicadores) : null), [indicadores, finalizada]);
+  const prazo = finalizada ? null : prazoEntrega(obraEcoSelecionada.data_previsao_fim, hoje);
   const faturamento = dadosDe(fatSt);
   const parcelas = dadosDe(parcSt);
   const recebimento = useMemo(
@@ -417,7 +420,20 @@ export default function AbaResumo({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {/* 1. Saude */}
+        {/* 1. Saude (na finalizada, o encerramento) */}
+        {finalizada ? (
+          <Bloco titulo="Encerramento" icone={Calendar} estado="ok">
+            <Linha rotulo="Finalizada em">
+              {obraEcoSelecionada.data_finalizacao ? isoParaDataBR(obraEcoSelecionada.data_finalizacao) : "-"}
+            </Linha>
+            <Linha rotulo="Entrega prevista">
+              {obraEcoSelecionada.data_previsao_fim ? isoParaDataBR(obraEcoSelecionada.data_previsao_fim) : "-"}
+            </Linha>
+            {obraEcoSelecionada.observacao_finalizacao && (
+              <p className="mt-2 text-slate-700 whitespace-pre-wrap">{obraEcoSelecionada.observacao_finalizacao}</p>
+            )}
+          </Bloco>
+        ) : (
         <Bloco titulo="Saúde da obra" icone={HeartPulse} estado={saudeSt.estado} onTentar={recarregarSaude}>
           {saude ? (
             <>
@@ -464,6 +480,7 @@ export default function AbaResumo({
             </p>
           )}
         </Bloco>
+        )}
 
         {/* 2. Faturado x escopo */}
         <Bloco

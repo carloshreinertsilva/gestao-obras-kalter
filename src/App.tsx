@@ -23,6 +23,7 @@ import { removerPushAoSair } from "./push";
 import { caminhoParaRota, rotaParaCaminho, type Rota } from "./rotas";
 import { avaliarSaude, EXPLICACAO_SAUDE } from "./saudeObra";
 import { mensagemErro } from "./erros";
+import { obraSomenteConsulta, podeAgirNaObra, tarefaSomenteConsulta, type SituacaoMinhasObras } from "./obraFinalizada";
 import { tipoParaEnvio } from "./tiposArquivoAnexo";
 import { JanelaDuasEtapas, TelaAtivarObrigatoria, TelaCodigoLogin, mfaExigidoParaMim } from "./DuasEtapas";
 import { decidirEtapaMfa, nivelDaSessao, temFatorVerificado, type EtapaMfa } from "./calculoDuasEtapas";
@@ -71,6 +72,7 @@ import {
   Users,
   Edit2,
   X,
+  Lock,
   LogOut,
   Mail,
   KeyRound,
@@ -168,6 +170,10 @@ export default function App() {
 
   // Obras com os valores de venda
   const [obrasLista, setObrasLista] = useState<Obra[]>([]);
+  // finalizadas do escopo da pessoa: lista separada de proposito, para nao entrar em selecao, contador, Painel nem Reunioes
+  const [obrasFinalizadas, setObrasFinalizadas] = useState<Obra[]>([]);
+  const [situacaoMinhasObras, setSituacaoMinhasObras] = useState<SituacaoMinhasObras>("em_andamento");
+  const [tarefasObraFinalizada, setTarefasObraFinalizada] = useState<Tarefa[]>([]);
   // obra a abrir no formulario de Cadastros -> Obras ("Editar cadastro" dentro da obra)
   const [obraParaEditar, setObraParaEditar] = useState<any>(null);
   const [ordenacaoMinhasObras, setOrdenacaoMinhasObras] = useState<
@@ -586,9 +592,9 @@ export default function App() {
   const veTodasObras = veTudo || ehLogistica || ehFiscal || ehFinanceiro;
   const abaInicialObra = ehFinanceiro ? "compras" : ehLogistica || ehFiscal ? "faturamento" : "resumo";
   // exportacao (Proforma, Invoice, Packing List): admin, coordenador e fiscal editam (decisao do Carlos em 27/10); o gestor
-  // da obra e o assistente dele so leem (17/11). podeEditarObraSelecionada e lido na hora da chamada (definido abaixo)
+  // da obra e o assistente dele so leem (17/11). gerenciaObraSelecionada e lido na hora da chamada (definido abaixo)
   const podeVerExportacao = veTudo || ehFiscal;
-  const podeLerExportacaoDaObra = () => podeVerExportacao || podeEditarObraSelecionada;
+  const podeLerExportacaoDaObra = () => podeVerExportacao || gerenciaObraSelecionada;
   const abaObraPermitida = (aba: string) => {
     if (aba === "exportacao") return podeLerExportacaoDaObra();
     if (ehFiscal) return aba === "faturamento" || aba === "compras";
@@ -604,12 +610,10 @@ export default function App() {
     verTodas ? query : query.eq("id_responsavel", idResponsavelEscopo);
   const podeEditarObra = (obra: any) =>
     Boolean(veTudo || (obra && usuarioAtual && obra.id_responsavel === idResponsavelEscopo));
-  const podeEditarObraSelecionada = Boolean(
-    veTudo ||
-      (obraEcoSelecionada &&
-        usuarioAtual &&
-        obraEcoSelecionada.id_responsavel === idResponsavelEscopo),
-  );
+  // gerencia = le os valores da obra; podeEditar = alem disso pode agir (obra finalizada e so consulta, obraFinalizada.ts)
+  const gerenciaObraSelecionada = podeEditarObra(obraEcoSelecionada);
+  const podeEditarObraSelecionada = podeAgirNaObra(gerenciaObraSelecionada, obraEcoSelecionada);
+  const somenteConsulta = obraSomenteConsulta(obraEcoSelecionada);
 
   useEffect(() => {
     async function buscarNotificacoes() {
@@ -876,8 +880,21 @@ export default function App() {
     }
   };
 
+  const buscarObrasFinalizadas = async () => {
+    const { data, error } = await noEscopoDoUsuario(
+      supabase
+        .from("obras")
+        .select("id, codigo_externo, nome, fase_atual, data_previsao_fim, id_responsavel, status, data_finalizacao, usuarios(nome)")
+        .eq("status", "finalizada"),
+      veTodasObras,
+    );
+    if (error) falhaAoCarregar("as obras finalizadas", error);
+    else setObrasFinalizadas(data || []);
+  };
+
   const buscarObras = async () => {
     if (!usuarioAtual) return;
+    buscarObrasFinalizadas();
     try {
       let query = supabase
         .from("obras")
@@ -1488,6 +1505,29 @@ export default function App() {
     }
   }, [idObraPainel, abaPainelObra, podeVerRentabilidade]);
 
+  // obra finalizada: todas as tarefas dela (o quadro geral so traz as concluidas dos ultimos 30 dias)
+  const idObraFinalizadaPainel = somenteConsulta ? idObraPainel : undefined;
+  useEffect(() => {
+    setTarefasObraFinalizada([]);
+    if (!idObraFinalizadaPainel) return;
+    let vivo = true;
+    supabase
+      .from("tarefas")
+      .select(
+        `id, id_obra, titulo, descricao, status, data_vencimento, id_responsavel, created_at, updated_at, origem, prioridade, data_conclusao, observacao_conclusao, obras!inner(codigo_externo, nome, id_responsavel), usuarios(nome)`,
+      )
+      .eq("id_obra", idObraFinalizadaPainel)
+      .order("created_at", { ascending: false })
+      .then(({ data, error }) => {
+        if (!vivo) return;
+        if (error) falhaAoCarregar("as tarefas da obra", error);
+        else setTarefasObraFinalizada((data as any) || []);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [idObraFinalizadaPainel]);
+
   const buscarTarefasKanban = async () => {
     if (!usuarioAtual) return;
     try {
@@ -1586,7 +1626,10 @@ export default function App() {
     // sem isso, campos como "observacoes" (ex: alertas do robo) ficavam sempre vazios
     // quando o painel era aberto a partir do Dashboard.
     setObraEcoSelecionada(obra);
-    setFiltroObraKanban(obra.id);
+    // a finalizada nao existe no filtro da tela Tarefas; e no painel dela quase tudo esta concluido
+    const finalizada = obraSomenteConsulta(obra);
+    setFiltroObraKanban(finalizada ? "todas" : obra.id);
+    if (finalizada !== somenteConsulta) setFiltroTarefasObra(finalizada ? "todas" : "abertas");
     let abaSalva = "";
     try {
       abaSalva = localStorage.getItem("aba_obra") || "";
@@ -1917,13 +1960,14 @@ export default function App() {
     filtroObraKanban === "todas"
       ? tarefasKanban || []
       : (tarefasKanban || []).filter((t) => t?.id_obra === filtroObraKanban);
-  const tarefasPainelObra = tarefasFiltradas.filter((t) => {
+  const tarefasPainelObra = (somenteConsulta ? tarefasObraFinalizada : tarefasFiltradas).filter((t) => {
     if (filtroTarefasObra === "todas") return true;
     if (filtroTarefasObra === "abertas") return !["concluida", "cancelada"].includes(t.status ?? "");
     if (filtroTarefasObra === "atrasadas")
       return isAtrasada(t.data_vencimento, t.status);
     return t.status === filtroTarefasObra;
   });
+  const tarefaTravada = tarefaSomenteConsulta(telaAtiva, obraEcoSelecionada, tarefaSelecionada);
   const tarefasDashboard = tarefasKanban
     .filter(
       (t) => !["concluida", "cancelada"].includes(t.status ?? "") && t.id_responsavel === usuarioAtual?.id,
@@ -1935,7 +1979,9 @@ export default function App() {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
-  const obrasListaOrdenada = [...obrasLista]
+  const vendoFinalizadas = situacaoMinhasObras === "finalizada";
+  const obrasDaSituacao = vendoFinalizadas ? obrasFinalizadas : obrasLista;
+  const obrasListaOrdenada = [...obrasDaSituacao]
     .filter(
       (o) =>
         !termoObras ||
@@ -2743,6 +2789,7 @@ export default function App() {
                   <input
                     type="date"
                     data-sem-rascunho
+                    disabled={tarefaTravada}
                     value={
                       tarefaSelecionada.data_vencimento
                         ? tarefaSelecionada.data_vencimento.split("T")[0]
@@ -2751,7 +2798,7 @@ export default function App() {
                     onChange={(e) =>
                       atualizarDataTarefa(tarefaSelecionada.id, e.target.value)
                     }
-                    className="font-bold bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-[#2A6377]/40 rounded cursor-pointer w-full text-slate-700 p-0 m-0"
+                    className="font-bold bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-[#2A6377]/40 rounded cursor-pointer disabled:cursor-default w-full text-slate-700 p-0 m-0"
                   />
                 </div>
               </div>
@@ -2804,6 +2851,7 @@ export default function App() {
                     ))
                   )}
                 </div>
+                {!tarefaTravada && (
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -2823,11 +2871,17 @@ export default function App() {
                     <Send size={18} />
                   </button>
                 </div>
+                )}
               </div>
             </div>
 
             <div className="p-4 md:p-6 border-t border-gray-100 flex flex-wrap gap-3 justify-end bg-slate-50 rounded-b-2xl">
-              {tarefaSelecionada.data_vencimento && (
+              {tarefaTravada && (
+                <p className="mr-auto self-center text-sm text-slate-600 flex items-center gap-2">
+                  <Lock size={15} aria-hidden="true" /> Obra finalizada, só consulta
+                </p>
+              )}
+              {!tarefaTravada && tarefaSelecionada.data_vencimento && (
                 <button
                   onClick={() => agendarNoOutlookWeb(tarefaSelecionada)}
                   className="bg-white border border-[#2A6377]/30 text-[#2A6377] hover:bg-[#2A6377]/10 px-4 py-3 md:py-2 rounded-lg font-bold flex items-center gap-2 transition flex-1 sm:flex-none justify-center shadow-sm"
@@ -2835,7 +2889,7 @@ export default function App() {
                   <CalendarPlus size={18} /> Outlook
                 </button>
               )}
-              {tarefaSelecionada.status === "pendente" && (
+              {!tarefaTravada && tarefaSelecionada.status === "pendente" && (
                 <button
                   onClick={() => {
                     atualizarStatusTarefa(tarefaSelecionada.id, "em_andamento");
@@ -2846,7 +2900,7 @@ export default function App() {
                   <Play size={18} /> Iniciar Tarefa
                 </button>
               )}
-              {tarefaSelecionada.status === "em_andamento" && (
+              {!tarefaTravada && tarefaSelecionada.status === "em_andamento" && (
                 <button
                   onClick={() => {
                     atualizarStatusTarefa(tarefaSelecionada.id, "concluida");
@@ -2857,7 +2911,7 @@ export default function App() {
                   <Check size={18} strokeWidth={3} /> Concluir Tarefa
                 </button>
               )}
-              {!["concluida", "cancelada"].includes(tarefaSelecionada.status ?? "") &&
+              {!tarefaTravada && !["concluida", "cancelada"].includes(tarefaSelecionada.status ?? "") &&
                 (veTudo || tarefaSelecionada.id_responsavel === usuarioAtual?.id || tarefaSelecionada.obras?.id_responsavel === idResponsavelEscopo) && (
                 <button
                   onClick={() => cancelarTarefa(tarefaSelecionada)}
@@ -3762,9 +3816,27 @@ export default function App() {
         {telaAtiva === "minhas_obras" && (
           <div className="animate-in fade-in h-full">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-              <h2 className="text-2xl md:text-3xl font-bold text-slate-800">
-                Minhas Obras em Andamento
-              </h2>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                <h2 className="text-2xl md:text-3xl font-bold text-slate-800">Minhas Obras</h2>
+                <div className="inline-flex self-start rounded-lg border overflow-hidden text-sm bg-white" role="group" aria-label="Situação das obras">
+                  {(
+                    [
+                      ["em_andamento", "Em andamento", obrasLista.length],
+                      ["finalizada", "Finalizadas", obrasFinalizadas.length],
+                    ] as const
+                  ).map(([valor, rotulo, quantas]) => (
+                    <button
+                      key={valor}
+                      type="button"
+                      aria-pressed={situacaoMinhasObras === valor}
+                      onClick={() => setSituacaoMinhasObras(valor)}
+                      className={`px-3 py-2 font-semibold whitespace-nowrap transition ${situacaoMinhasObras === valor ? "bg-[#2A6377] text-white" : "text-slate-600 hover:bg-slate-50"}`}
+                    >
+                      {rotulo} ({quantas})
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                 <label className="relative">
                   <span className="sr-only">Buscar obra</span>
@@ -3797,9 +3869,9 @@ export default function App() {
                 </select>
               </div>
             </div>
-            {obrasLista.length === 0 ? (
-              <div className="bg-white p-10 rounded-xl text-center border text-slate-400">
-                Nenhuma obra vinculada a você.
+            {obrasDaSituacao.length === 0 ? (
+              <div className="bg-white p-10 rounded-xl text-center border text-slate-500">
+                {vendoFinalizadas ? "Nenhuma obra finalizada." : "Nenhuma obra vinculada a você."}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
@@ -3808,7 +3880,7 @@ export default function App() {
                 )}
                 {obrasListaOrdenada.map((obra) => {
                   // sem resposta da consulta ainda: nenhum selo (nunca "Em dia" antes de ter dado)
-                  const r = resumoObras[obra.id];
+                  const r = vendoFinalizadas ? undefined : resumoObras[obra.id];
                   const saude = r ? avaliarSaude(r) : null;
                   const motivos: string[] = saude?.motivos || [];
                   const selo = !saude
@@ -3824,7 +3896,7 @@ export default function App() {
                     key={obra.id}
                     className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md hover:border-[#2A6377] transition flex flex-col group relative"
                   >
-                    <div className={`h-2 ${selo?.barra || "bg-[#2A6377]"}`}></div>
+                    <div className={`h-2 ${vendoFinalizadas ? "bg-slate-300" : selo?.barra || "bg-[#2A6377]"}`}></div>
                     <button
                       type="button"
                       onClick={() => alternarFavorita(obra.id)}
@@ -3839,6 +3911,7 @@ export default function App() {
                       <span className="flex items-center gap-2 flex-wrap mb-3 pr-8">
                         <span className="text-xs font-bold bg-slate-100 text-slate-600 uppercase px-2 py-1 rounded">{obra.codigo_externo}</span>
                         {selo && <span title={EXPLICACAO_SAUDE} className={`text-xs font-semibold px-2 py-1 rounded border ${selo.c}`}>{selo.t}</span>}
+                        {vendoFinalizadas && <span className="text-xs font-semibold px-2 py-1 rounded border bg-slate-50 text-slate-600 border-slate-200">Finalizada</span>}
                       </span>
                       <h3 className="text-lg font-bold text-slate-800 leading-tight mb-3 group-hover:text-[#2A6377] transition">
                         {obra.nome}
@@ -3849,8 +3922,8 @@ export default function App() {
                           <User size={14} /> {obra.usuarios?.nome}
                         </div>
                         <div className="flex items-center gap-2 text-xs text-slate-500 font-bold">
-                          <Clock size={14} /> Entrega:{" "}
-                          {formatarDataSegura(obra.data_previsao_fim)}
+                          <Clock size={14} /> {vendoFinalizadas ? "Finalizada em:" : "Entrega:"}{" "}
+                          {formatarDataSegura(vendoFinalizadas ? obra.data_finalizacao : obra.data_previsao_fim)}
                         </div>
                       </div>
                     </button>
@@ -3930,6 +4003,27 @@ export default function App() {
                 </details>
               )}
             </header>
+
+            {somenteConsulta && (
+              <div role="status" className="mb-4 bg-slate-100 border border-slate-300 rounded-xl px-4 py-3 flex items-start gap-3 text-sm text-slate-700">
+                <Lock size={18} className="shrink-0 mt-0.5 text-slate-500" aria-hidden="true" />
+                <div>
+                  <p className="font-bold text-slate-800">
+                    Obra finalizada, só consulta
+                    {obraEcoSelecionada.data_finalizacao && (
+                      <span className="font-normal text-slate-600"> · finalizada em {formatarDataSegura(obraEcoSelecionada.data_finalizacao)}</span>
+                    )}
+                  </p>
+                  {(abaPainelObra === "rentabilidade" || abaPainelObra === "previsoes") && (
+                    <p className="mt-0.5">
+                      Custos e previsões continuam vindo do ERP. Os alertas de verba, o material a caminho (SMA) e o histórico mensal de margem
+                      pararam na finalização.
+                    </p>
+                  )}
+                  {abaPainelObra === "exportacao" && <p className="mt-0.5">Os dados do ERP desta aba pararam de atualizar na finalização.</p>}
+                </div>
+              </div>
+            )}
 
             <AlertasObra idObra={obraEcoSelecionada.id} />
             <FretesTransitoDaObra idObra={obraEcoSelecionada.id} codigoObra={obraEcoSelecionada.codigo_externo} />
@@ -4026,6 +4120,7 @@ export default function App() {
                   codigoObra={obraEcoSelecionada.codigo_externo || ""}
                   usuario={usuarioAtual}
                   podeSolicitar={podeEditarObraSelecionada && !ehLogistica && !ehFiscal}
+                  somenteConsulta={somenteConsulta}
                 />
               </div>
             )}
@@ -4046,12 +4141,12 @@ export default function App() {
                 totalRealizadoFaturamento={totalRealizadoFaturamento}
                 valorPrevistoGrupoCompetencia={valorPrevistoGrupoCompetencia}
                 valorRealizadoGrupoCompetencia={valorRealizadoGrupoCompetencia}
-                semAcesso={!podeEditarObraSelecionada}
+                semAcesso={!gerenciaObraSelecionada}
               />
             )}
 
             {abaPainelObra === "exportacao" && podeLerExportacaoDaObra() && obraEcoSelecionada?.exportacao && (
-              <Exportacao key={obraEcoSelecionada.id} obra={obraEcoSelecionada} usuario={usuarioAtual} somenteLeitura={!podeVerExportacao} />
+              <Exportacao key={obraEcoSelecionada.id} obra={obraEcoSelecionada} usuario={usuarioAtual} somenteLeitura={!podeVerExportacao || somenteConsulta} />
             )}
             {abaPainelObra === "lista_materiais" && (
               <ListaMateriaisSMA materiais={materiaisSma} />
@@ -4062,6 +4157,7 @@ export default function App() {
                 codigoObra={obraEcoSelecionada.codigo_externo || ""}
                 usuario={usuarioAtual}
                 podeEncaminharNf={podeEditarObraSelecionada && !ehLogistica && !ehFiscal && !ehFinanceiro}
+                somenteConsulta={somenteConsulta}
               />
             )}
 
@@ -4071,11 +4167,12 @@ export default function App() {
                 valorVendido={totalVendaGeral}
                 obra={obraEcoSelecionada}
                 usuario={usuarioAtual}
+                somenteConsulta={somenteConsulta}
               />
             )}
 
             {abaPainelObra === "previsoes" && podeSolicitarPrevisao(usuarioAtual) && obraEcoSelecionada && (
-              <AbaPrevisoes obra={obraEcoSelecionada} usuario={usuarioAtual} />
+              <AbaPrevisoes obra={obraEcoSelecionada} usuario={usuarioAtual} somenteConsulta={somenteConsulta} />
             )}
 
             {abaPainelObra === "cronograma" && (

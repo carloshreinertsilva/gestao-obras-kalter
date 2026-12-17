@@ -212,11 +212,13 @@ export function ServicosTerceirosObra({
   codigoObra,
   usuario,
   podeEncaminhar,
+  somenteConsulta = false,
 }: {
   idObra: string;
   codigoObra: string;
   usuario: Usuario | null;
   podeEncaminhar: boolean;
+  somenteConsulta?: boolean;
 }) {
   const [parcelas, setParcelas] = useState<ParcelaServico[] | null>(null);
   const [nfs, setNfs] = useState<NfTerceiros[]>([]);
@@ -296,7 +298,8 @@ export function ServicosTerceirosObra({
           <div>
             <h3 className="font-bold text-lg">Serviços de terceiros</h3>
             <p className="text-xs text-slate-500">
-              Pedidos de compra de serviço da obra no ERP, com as NFs recebidas, vencimento e pagamento. Use "Encaminhar NF" para mandar a NF do prestador ao fiscal e ao financeiro.
+              Pedidos de compra de serviço da obra no ERP, com as NFs recebidas, vencimento e pagamento.
+              {!somenteConsulta && <> Use "Encaminhar NF" para mandar a NF do prestador ao fiscal e ao financeiro.</>}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -465,6 +468,7 @@ export function ServicosTerceirosObra({
         <DetalheNfTerceiros
           id={detalhe}
           usuario={usuario}
+          somenteConsulta={somenteConsulta}
           onFechar={() => setDetalhe(null)}
           onAlterada={carregar}
           onReenviar={(nf) => {
@@ -1129,12 +1133,14 @@ export function DetalheNfTerceiros({
   onFechar,
   onAlterada,
   onReenviar,
+  somenteConsulta = false,
 }: {
   id: string;
   usuario: Usuario | null;
   onFechar: () => void;
   onAlterada: () => void;
   onReenviar?: (nf: NfTerceiros) => void;
+  somenteConsulta?: boolean;
 }) {
   const [nf, setNf] = useState<NfTerceiros | null>(null);
   const [eventos, setEventos] = useState<any[]>([]);
@@ -1186,7 +1192,7 @@ export function DetalheNfTerceiros({
   const podeCancelar = Boolean(nf && ["encaminhada", "devolvida"].includes(nf.status) && !["fiscal", "financeiro", "logistica", "cliente"].includes(perfil));
   const vencida = Boolean(nf && !["paga", "cancelada"].includes(nf.status) && nf.vencimento < hojeISO());
 
-  const acoes = nf && (podeDevolver || podeCancelar) ? (
+  const acoes = nf && !somenteConsulta && (podeDevolver || podeCancelar) ? (
     <>
                 {podeDevolver && (
                   <button

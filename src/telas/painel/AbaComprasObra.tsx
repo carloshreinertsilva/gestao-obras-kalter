@@ -50,11 +50,14 @@ export default function AbaComprasObra({
   codigoObra,
   usuario,
   podeEncaminharNf,
+  somenteConsulta = false,
 }: {
   idObra: string;
   codigoObra: string;
   usuario: Usuario | null;
   podeEncaminharNf: boolean;
+  // obra finalizada: abre as NFs sem nenhuma acao
+  somenteConsulta?: boolean;
 }) {
   // financeiro so trabalha com servicos de terceiros
   const [secao, setSecao] = useState<"material" | "servicos">(usuario?.perfil === "financeiro" ? "servicos" : "material");
@@ -76,7 +79,7 @@ export default function AbaComprasObra({
       {secao === "material" ? (
         <ComprasMaterial idObra={idObra} codigoObra={codigoObra} />
       ) : (
-        <ServicosTerceirosObra idObra={idObra} codigoObra={codigoObra} usuario={usuario} podeEncaminhar={podeEncaminharNf} />
+        <ServicosTerceirosObra idObra={idObra} codigoObra={codigoObra} usuario={usuario} podeEncaminhar={podeEncaminharNf} somenteConsulta={somenteConsulta} />
       )}
     </div>
   );
