@@ -11,6 +11,7 @@ import { mensagemErro } from "../../erros";
 import { hojeLocalISO } from "../../saudeObra";
 import GraficoGantt from "../../GraficoGantt";
 import { formatarDataBR, linhaDeFase } from "../../calculoGantt";
+import { faseEncerravelNaFinalizada } from "../../obraFinalizada";
 import {
   avancoAnterior,
   avancoNaData,
@@ -52,6 +53,8 @@ export interface PropsAbaCronograma {
   cronogramaObra: CronogramaObra[];
   obraEcoSelecionada: Obra;
   podeEditarObraSelecionada: boolean;
+  // obra finalizada: quem gerencia so pode finalizar a garantia
+  podeEncerrarGarantia?: boolean;
   reabrirFaseCronograma: (fase: any) => Promise<void>;
   zerarFaseCronograma: (fase: any) => Promise<void>;
 }
@@ -61,6 +64,7 @@ export default function AbaCronograma({
   cronogramaObra,
   obraEcoSelecionada,
   podeEditarObraSelecionada,
+  podeEncerrarGarantia = false,
   reabrirFaseCronograma,
   zerarFaseCronograma,
 }: PropsAbaCronograma) {
@@ -70,6 +74,7 @@ export default function AbaCronograma({
     gravarVisao(v);
   };
   const hojeISO = hojeLocalISO();
+  const comAcoes = podeEditarObraSelecionada || podeEncerrarGarantia;
   // mesmas datas que a tabela mostra: sem data propria, a fase usa o inicio/prazo da obra como sugestao
   const linhasGantt = useMemo(
     () =>
@@ -147,14 +152,14 @@ export default function AbaCronograma({
               <th className="p-3">Fim Real</th>
               <th className="p-3">Status</th>
               <th className="p-3 text-left">Observação</th>
-              {podeEditarObraSelecionada && <th className="p-3">Ações</th>}
+              {comAcoes && <th className="p-3">Ações</th>}
             </tr>
           </thead>
           <tbody>
             {cronogramaObra.length === 0 ? (
               <tr>
                 <td
-                  colSpan={podeEditarObraSelecionada ? 8 : 7}
+                  colSpan={comAcoes ? 8 : 7}
                   className="p-6 text-center text-slate-500"
                 >
                   Nenhuma fase cadastrada.
@@ -205,6 +210,18 @@ export default function AbaCronograma({
                     >
                       {fase.observacao || "-"}
                     </td>
+                    {!podeEditarObraSelecionada && podeEncerrarGarantia && (
+                      <td className="p-3 text-center">
+                        {faseEncerravelNaFinalizada(fase) && (
+                          <button
+                            onClick={() => abrirModalCronograma(fase, "finalizar")}
+                            className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 transition"
+                          >
+                            Finalizar
+                          </button>
+                        )}
+                      </td>
+                    )}
                     {podeEditarObraSelecionada && (
                       <td className="p-3 text-center">
                         <div className="flex items-center justify-center gap-2 flex-wrap">

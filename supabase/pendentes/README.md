@@ -102,4 +102,4 @@ Aplicar um por vez, com ensaio em transacao desfeita antes, e regenerar `supabas
   Teste: `robo-sync-erp/tests/test_faturamento_banco.py` (so roda com o `.env` do servidor).
 - `p49_obra_finalizada_so_consulta.sql` - **PROPOSTA, NAO APLICADA e NAO ENSAIADA** (17/12/2026). Obra finalizada so
   consulta tambem no banco: gatilho recusa a escrita vinda do app; o robo (sem JWT) segue gravando. Hoje a trava e so na
-  tela. Antes: o Carlos decidir se documentos e fase garantia continuam liberados, e ensaiar em transacao desfeita.
+  tela. Garantia e documentos pendentes seguem liberados (decisao do Carlos). Antes: ensaiar em transacao desfeita.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { obraSomenteConsulta, podeAgirNaObra, tarefaSomenteConsulta } from "./obraFinalizada";
+import { documentoPendente, faseEncerravelNaFinalizada, obraSomenteConsulta, podeAgirNaObra, podeEncerrarPendencias, tarefaSomenteConsulta } from "./obraFinalizada";
 
 describe("obraSomenteConsulta", () => {
   it("so a finalizada e so consulta", () => {
@@ -25,6 +25,26 @@ describe("podeAgirNaObra", () => {
   // o Painel abre a obra sem a coluna status (ele so lista em andamento)
   it("sem status carregado vale a permissao", () => {
     expect(podeAgirNaObra(true, {})).toBe(true);
+  });
+});
+
+describe("pendencias que ainda se encerram na finalizada", () => {
+  it("so na finalizada e so quem gerencia", () => {
+    expect(podeEncerrarPendencias(true, { status: "finalizada" })).toBe(true);
+    expect(podeEncerrarPendencias(false, { status: "finalizada" })).toBe(false);
+    expect(podeEncerrarPendencias(true, { status: "em_andamento" })).toBe(false);
+    expect(podeEncerrarPendencias(true, { status: "cancelada" })).toBe(false);
+  });
+  it("cronograma: so a garantia ainda aberta", () => {
+    expect(faseEncerravelNaFinalizada({ fase: "garantia", status: "em_andamento" })).toBe(true);
+    expect(faseEncerravelNaFinalizada({ fase: "garantia", status: "nao_iniciado" })).toBe(true);
+    expect(faseEncerravelNaFinalizada({ fase: "garantia", status: "concluido" })).toBe(false);
+    expect(faseEncerravelNaFinalizada({ fase: "compras", status: "em_andamento" })).toBe(false);
+  });
+  it("documentos: so os nao concluidos", () => {
+    expect(documentoPendente({ status: "em_andamento" })).toBe(true);
+    expect(documentoPendente({ status: "nao_elaborado" })).toBe(true);
+    expect(documentoPendente({ status: "concluido" })).toBe(false);
   });
 });
 

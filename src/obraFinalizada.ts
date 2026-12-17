@@ -10,6 +10,12 @@ export const obraSomenteConsulta = (obra: ObraComStatus) => obra?.status === "fi
 /** gerencia = a pessoa responde pela obra (admin, coordenador, gestor dela ou o assistente dele). */
 export const podeAgirNaObra = (gerencia: boolean, obra: ObraComStatus) => Boolean(gerencia && obra && !obraSomenteConsulta(obra));
 
+// Excecoes decididas pelo Carlos em 17/12/2026: na finalizada ainda da para encerrar a garantia e os documentos pendentes.
+export const podeEncerrarPendencias = (gerencia: boolean, obra: ObraComStatus) => gerencia && obraSomenteConsulta(obra);
+export const faseEncerravelNaFinalizada = (fase: { fase?: string | null; status?: string | null }) =>
+  fase.fase === "garantia" && fase.status !== "concluido";
+export const documentoPendente = (doc: { status?: string | null }) => doc.status !== "concluido";
+
 // A mesma tarefa aberta pela tela Tarefas ou por um link continua editavel: so o painel da obra finalizada trava.
 export const tarefaSomenteConsulta = (
   telaAtiva: string,

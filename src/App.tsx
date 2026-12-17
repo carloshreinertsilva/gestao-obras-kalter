@@ -23,7 +23,7 @@ import { removerPushAoSair } from "./push";
 import { caminhoParaRota, rotaParaCaminho, type Rota } from "./rotas";
 import { avaliarSaude, EXPLICACAO_SAUDE } from "./saudeObra";
 import { mensagemErro } from "./erros";
-import { obraSomenteConsulta, podeAgirNaObra, tarefaSomenteConsulta, type SituacaoMinhasObras } from "./obraFinalizada";
+import { obraSomenteConsulta, podeAgirNaObra, podeEncerrarPendencias, tarefaSomenteConsulta, type SituacaoMinhasObras } from "./obraFinalizada";
 import { tipoParaEnvio } from "./tiposArquivoAnexo";
 import { JanelaDuasEtapas, TelaAtivarObrigatoria, TelaCodigoLogin, mfaExigidoParaMim } from "./DuasEtapas";
 import { decidirEtapaMfa, nivelDaSessao, temFatorVerificado, type EtapaMfa } from "./calculoDuasEtapas";
@@ -614,6 +614,7 @@ export default function App() {
   const gerenciaObraSelecionada = podeEditarObra(obraEcoSelecionada);
   const podeEditarObraSelecionada = podeAgirNaObra(gerenciaObraSelecionada, obraEcoSelecionada);
   const somenteConsulta = obraSomenteConsulta(obraEcoSelecionada);
+  const encerraPendencias = podeEncerrarPendencias(gerenciaObraSelecionada, obraEcoSelecionada);
 
   useEffect(() => {
     async function buscarNotificacoes() {
@@ -1276,6 +1277,17 @@ export default function App() {
   };
 
   const concluirDocumentoProjeto = async (doc: any) => {
+    // na finalizada nao ha "Reabrir": confirma antes
+    if (
+      somenteConsulta &&
+      !(await confirmarDialogo({
+        titulo: `Concluir "${doc.item}"?`,
+        texto: "A obra está finalizada: depois de concluído, o documento não pode ser reaberto nem receber anexos.",
+        rotuloConfirmar: "Concluir documento",
+        rotuloCancelar: "Voltar",
+      }))
+    )
+      return;
     await atualizarDocumentoProjeto(doc.id, "status", "concluido");
     mostrarAviso("Documento concluído.");
   };
@@ -4020,6 +4032,10 @@ export default function App() {
                       pararam na finalização.
                     </p>
                   )}
+                  {encerraPendencias && abaPainelObra === "cronograma" && <p className="mt-0.5">Aqui só a fase Garantia ainda pode ser finalizada.</p>}
+                  {encerraPendencias && abaPainelObra === "documentos" && (
+                    <p className="mt-0.5">Os documentos pendentes ainda podem ser concluídos. Ao anexar um arquivo, o documento é concluído.</p>
+                  )}
                   {abaPainelObra === "exportacao" && <p className="mt-0.5">Os dados do ERP desta aba pararam de atualizar na finalização.</p>}
                 </div>
               </div>
@@ -4181,6 +4197,7 @@ export default function App() {
                 cronogramaObra={cronogramaObra}
                 obraEcoSelecionada={obraEcoSelecionada}
                 podeEditarObraSelecionada={podeEditarObraSelecionada}
+                podeEncerrarGarantia={encerraPendencias}
                 reabrirFaseCronograma={reabrirFaseCronograma}
                 zerarFaseCronograma={zerarFaseCronograma}
               />
@@ -4199,6 +4216,7 @@ export default function App() {
                 iniciarDocumentoProjeto={iniciarDocumentoProjeto}
                 novoDocumentoProjeto={novoDocumentoProjeto}
                 podeEditarObraSelecionada={podeEditarObraSelecionada}
+                podeConcluirPendentes={encerraPendencias}
                 reabrirDocumentoProjeto={reabrirDocumentoProjeto}
                 salvarDocumentoProjeto={salvarDocumentoProjeto}
                 setNovoDocumentoProjeto={setNovoDocumentoProjeto}

@@ -6,6 +6,7 @@ import { useAviso } from "../../aviso";
 import { formatarDataSegura, labelStatusDocumento, corIndicadorDocumento, classeStatusDocumento, formatarTamanhoArquivo } from "../../utils";
 import { Plus, Save, Loader2, Trash2, FileText } from "lucide-react";
 import type { DocumentoProjeto } from "../../types";
+import { documentoPendente } from "../../obraFinalizada";
 
 // Aba "documentos" do painel da obra. So exibicao: estado e funcoes ficam no App.tsx
 // (passados por props com os mesmos nomes).
@@ -22,6 +23,8 @@ export interface PropsAbaDocumentos {
   iniciarDocumentoProjeto: (doc: any) => Promise<void>;
   novoDocumentoProjeto: any;
   podeEditarObraSelecionada: boolean;
+  // obra finalizada: quem gerencia so pode anexar e concluir os documentos ainda pendentes
+  podeConcluirPendentes?: boolean;
   reabrirDocumentoProjeto: (doc: any) => Promise<void>;
   salvarDocumentoProjeto: () => Promise<void>;
   setNovoDocumentoProjeto: Dispatch<any>;
@@ -40,6 +43,7 @@ export default function AbaDocumentos({
   iniciarDocumentoProjeto,
   novoDocumentoProjeto,
   podeEditarObraSelecionada,
+  podeConcluirPendentes = false,
   reabrirDocumentoProjeto,
   salvarDocumentoProjeto,
   setNovoDocumentoProjeto,
@@ -50,6 +54,7 @@ export default function AbaDocumentos({
   const [lote, setLote] = useState<{ idDoc: string; atual: number; total: number } | null>(null);
   const [faltaItem, setFaltaItem] = useState(false);
   const aviso = useAviso();
+  const comAcoes = podeEditarObraSelecionada || podeConcluirPendentes;
   const anexarVarios = async (doc: any, todos: File[]) => {
     // executavel/script/pagina nao sobe (o banco tambem recusa); o resto segue
     const { permitidos: arquivos, aviso: textoBloqueio } = separarPorTipo(todos);
@@ -141,14 +146,14 @@ export default function AbaDocumentos({
                 <th className="p-3">Indicador</th>
                 <th className="p-3">Conclusão</th>
                 <th className="p-3 text-left">Anexos</th>
-                {podeEditarObraSelecionada && <th className="p-3">Ações</th>}
+                {comAcoes && <th className="p-3">Ações</th>}
               </tr>
             </thead>
             <tbody>
               {documentosProjeto.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={podeEditarObraSelecionada ? 7 : 6}
+                    colSpan={comAcoes ? 7 : 6}
                     className="p-6 text-center text-slate-500"
                   >
                     Nenhum documento cadastrado.
@@ -228,7 +233,7 @@ export default function AbaDocumentos({
                             ),
                           )
                         )}
-                        {podeEditarObraSelecionada && (
+                        {(podeEditarObraSelecionada || (podeConcluirPendentes && documentoPendente(doc)) || lote?.idDoc === doc.id) && (
                           <>
                             <EntradaArquivos
                               rotulo="Anexar arquivos"
@@ -257,6 +262,18 @@ export default function AbaDocumentos({
                         )}
                       </div>
                     </td>
+                    {!podeEditarObraSelecionada && podeConcluirPendentes && (
+                      <td className="p-3 text-center">
+                        {documentoPendente(doc) && (
+                          <button
+                            onClick={() => concluirDocumentoProjeto(doc)}
+                            className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 transition w-24"
+                          >
+                            Concluir
+                          </button>
+                        )}
+                      </td>
+                    )}
                     {podeEditarObraSelecionada && (
                       <td className="p-3 text-center">
                         <div className="flex flex-col items-center gap-2">

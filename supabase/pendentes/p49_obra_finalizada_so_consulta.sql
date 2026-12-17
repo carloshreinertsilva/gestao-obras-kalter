@@ -10,8 +10,9 @@
 --   * tarefas: so nao cria; concluir/cancelar a que ficou aberta continua possivel pela tela Tarefas;
 --   * reunioes (ata pode ter varias obras) e a propria tabela obras (cadastro);
 --   * arquivos no Storage: a linha do anexo e recusada, o arquivo em si nao.
--- DECISAO DO CARLOS antes de aplicar: liberar ou nao documentos_projeto(+_arquivos) e cronograma_obra (encerrar a
--- fase garantia) depois da finalizacao. Para liberar, tirar a tabela da lista abaixo E soltar a acao na tela.
+-- Excecoes decididas pelo Carlos em 17/12/2026 (iguais as da tela): mudar a fase garantia ainda nao concluida e o
+-- documento ainda nao concluido, e incluir arquivo de documento (anexar ja conclui o documento, e no envio de varios os
+-- seguintes chegam com ele concluido; por isso o arquivo novo passa sempre).
 -- Ensaiar antes em transacao desfeita: gestor recusado na finalizada e aceito na em andamento; robo (sem JWT) aceito;
 -- finalizar_obra_pmis funcionando; fiscal concluindo SF e NF que ja estavam na fila.
 
@@ -31,6 +32,14 @@ begin
     if not (old.status in ('devolvida', 'rascunho') and new.status not in ('devolvida', 'rascunho', 'cancelada')) then
       return new;
     end if;
+  end if;
+  -- excecoes: garantia e documentos pendentes (ifs aninhados: old/new so tem os campos da propria tabela)
+  if tg_table_name = 'cronograma_obra' and tg_op = 'UPDATE' then
+    if old.fase = 'garantia' and new.fase = old.fase and new.id_obra = old.id_obra and old.status <> 'concluido' then return new; end if;
+  elsif tg_table_name = 'documentos_projeto' and tg_op = 'UPDATE' then
+    if new.id_obra = old.id_obra and old.status <> 'concluido' then return new; end if;
+  elsif tg_table_name = 'documentos_projeto_arquivos' and tg_op = 'INSERT' then
+    return new;
   end if;
   if tg_op <> 'INSERT' then v_obras := array_append(v_obras, old.id_obra); end if;
   if tg_op <> 'DELETE' then v_obras := array_append(v_obras, new.id_obra); end if;
