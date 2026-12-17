@@ -1,5 +1,5 @@
--- p49 (17/12/2026): PROPOSTA, ENSAIADA em transacao desfeita em 17/12/2026, NAO APLICADA. Obra finalizada = so consulta tambem no banco.
--- Hoje a trava existe so na tela (src/obraFinalizada.ts): as politicas e funcoes nao olham o status da obra.
+-- p49 (17/12/2026): APLICADA em 17/12/2026 (OK do Carlos), depois de ensaiada em transacao desfeita. Obra finalizada = so consulta tambem no banco.
+-- Antes a trava existia so na tela (src/obraFinalizada.ts): as politicas e funcoes nao olham o status da obra.
 -- Vale so para pedido do app (JWT authenticated), inclusive dentro de funcao security definer. O robo conecta direto,
 -- sem JWT, e continua gravando parcelas, faturamento, rentabilidade etc. da obra finalizada.
 -- Escrita feita por outro gatilho (pg_trigger_depth > 1) passa: e consequencia de algo ja aceito.
