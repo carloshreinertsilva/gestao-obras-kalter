@@ -15,6 +15,7 @@ describe("rotas do app", () => {
     ["/previsoes/abc-123", { tela: "solicitacoes_previsao", idSolicitacao: "abc-123" }],
     ["/compras", { tela: "compras" }],
     ["/fornecedores", { tela: "fornecedores" }],
+    ["/orcamento", { tela: "orcamento" }],
     ["/faturamento/abc-123", { tela: "faturamento", idSolicitacao: "abc-123" }],
     ["/nfs-terceiros", { tela: "nfs_terceiros" }],
     ["/nfs-terceiros/abc-123", { tela: "nfs_terceiros", idSolicitacao: "abc-123" }],

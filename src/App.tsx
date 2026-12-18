@@ -28,6 +28,7 @@ import { tipoParaEnvio } from "./tiposArquivoAnexo";
 import { JanelaDuasEtapas, TelaAtivarObrigatoria, TelaCodigoLogin, mfaExigidoParaMim } from "./DuasEtapas";
 import { decidirEtapaMfa, nivelDaSessao, temFatorVerificado, type EtapaMfa } from "./calculoDuasEtapas";
 import StatusSync from "./StatusSync";
+import { meusSetoresOrcamento } from "./orcamento/dadosOrcamento";
 import { anexarValoresVenda, buscarValoresVenda, totalVendaObra, TITULO_SEM_ACESSO_VALOR } from "./valoresObra";
 import type {
   Notificacao,
@@ -101,6 +102,7 @@ import {
   Search,
   Star,
   ShieldCheck,
+  PiggyBank,
 } from "lucide-react";
 
 // Link de "Esqueceu a senha?": o Supabase entra com a pessoa logada e marca
@@ -124,6 +126,7 @@ const TelaAuditoria = lazy(() => import("./telas/TelaAuditoria"));
 const TelaCadastroObras = lazy(() => import("./telas/TelaCadastroObras"));
 const TelaCompras = lazy(() => import("./telas/TelaCompras"));
 const TelaFornecedores = lazy(() => import("./fornecedores/TelaFornecedores"));
+const TelaOrcamento = lazy(() => import("./orcamento/TelaOrcamento"));
 const TelaEquipe = lazy(() => import("./telas/TelaEquipe"));
 const TelaTarefas = lazy(() => import("./telas/TelaTarefas"));
 
@@ -589,6 +592,9 @@ export default function App() {
   const podeVerFretes = ehLogistica || veTudo || ehFiscal;
   // painel de compras (so consulta): logistica e admin
   const podeVerCompras = ehLogistica || veTudo;
+  // 18/12/2026: orçamento interno (p50) - admin vê tudo; gestor só os setores liberados em orc_acesso (o banco filtra)
+  const [setoresOrcamento, setSetoresOrcamento] = useState<number[] | null>(null);
+  const podeVerOrcamento = isAdmin || (setoresOrcamento?.length ?? 0) > 0;
   const veTodasObras = veTudo || ehLogistica || ehFiscal || ehFinanceiro;
   const abaInicialObra = ehFinanceiro ? "compras" : ehLogistica || ehFiscal ? "faturamento" : "resumo";
   // exportacao (Proforma, Invoice, Packing List): admin, coordenador e fiscal editam (decisao do Carlos em 27/10); o gestor
@@ -635,6 +641,17 @@ export default function App() {
     buscarNotificacoes();
     buscarPendencias();
   }, [usuarioAtual?.id, telaAtiva]);
+
+  useEffect(() => {
+    if (!usuarioAtual?.id) return setSetoresOrcamento(null);
+    let vivo = true;
+    meusSetoresOrcamento()
+      .then((ccs) => vivo && setSetoresOrcamento(ccs))
+      .catch(() => vivo && setSetoresOrcamento([]));
+    return () => {
+      vivo = false;
+    };
+  }, [usuarioAtual?.id]);
 
   const buscarPendencias = async () => {
     const { data, error } = await supabase.rpc("minhas_pendencias");
@@ -701,6 +718,7 @@ export default function App() {
       if (tela === "cadastros_equipe" && usuarioAtual?.perfil !== "admin") tela = "dashboard";
       if (tela === "compras" && !podeVerCompras) tela = "dashboard";
       if (tela === "fornecedores" && !podeVerCompras) tela = "dashboard";
+      if (tela === "orcamento" && !isAdmin && setoresOrcamento !== null && setoresOrcamento.length === 0) tela = "dashboard";
       if (tela === "nfs_terceiros" && !podeVerNfsTerceiros) tela = "dashboard";
       if (tela === "fretes" && !podeVerFretes) tela = "dashboard";
       if (tela === "materiais" && !podeVerMateriais) tela = "dashboard";
@@ -3695,6 +3713,16 @@ export default function App() {
                     { tela: "tarefas", rotulo: "Tarefas", icone: CheckSquare, ativo: telaAtiva === "tarefas" , contador: contadorDoMenu(pendencias, "tarefas") },
                   ],
                 },
+                ...(podeVerOrcamento
+                  ? [
+                      {
+                        id: "gestao",
+                        titulo: "Gestão",
+                        icone: PiggyBank,
+                        itens: [{ tela: "orcamento", rotulo: "Orçamento", icone: PiggyBank, ativo: telaAtiva === "orcamento" }],
+                      },
+                    ]
+                  : []),
                 {
                   id: "obras",
                   titulo: "Obras",
@@ -4266,6 +4294,7 @@ export default function App() {
 
         {telaAtiva === "compras" && podeVerCompras && <TelaCompras falhaAoCarregar={falhaAoCarregar} />}
         {telaAtiva === "fornecedores" && podeVerCompras && <TelaFornecedores falhaAoCarregar={falhaAoCarregar} />}
+        {telaAtiva === "orcamento" && podeVerOrcamento && <TelaOrcamento falhaAoCarregar={falhaAoCarregar} />}
 
         {telaAtiva === "faturamento" && (
           <TelaFaturamento usuario={usuarioAtual} idAberto={solicitacaoDestaque} onAbrir={setSolicitacaoDestaque} podeGerenciar={veTudo} />
