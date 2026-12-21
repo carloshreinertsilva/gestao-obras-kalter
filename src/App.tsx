@@ -19,6 +19,7 @@ import { confirmar as confirmarDialogo } from "./Dialogos";
 import { MinhasPendencias, contadorDoMenu, type Pendencias } from "./MinhasPendencias";
 import MeusPedidos from "./MeusPedidos";
 import { AtivarPush, ItemNotificacao } from "./Notificacoes";
+import AssistenteErp from "./AssistenteErp";
 import { removerPushAoSair } from "./push";
 import { caminhoParaRota, rotaParaCaminho, type Rota } from "./rotas";
 import { avaliarSaude, EXPLICACAO_SAUDE } from "./saudeObra";
@@ -4370,6 +4371,8 @@ export default function App() {
         )}
         </Suspense>
       </main>
+      {/* 21/12/2026: assistente do ERP (p51); só aparece para quem está em assistente_usuarios */}
+      <AssistenteErp usuarioId={usuarioAtual?.id} />
     </div>
   );
 }
