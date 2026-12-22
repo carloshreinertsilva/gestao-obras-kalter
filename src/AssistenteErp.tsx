@@ -1,12 +1,14 @@
-// Assistente do ERP: balão de chat no canto da tela (p51, pedido do Carlos em 21/12/2026).
+// Kaltinho, o assistente do ERP: balão de chat no canto da tela (p51, pedido do Carlos em 21/12/2026).
 // O app só grava a pergunta (status 'pendente'). O agente no servidor 192.168.1.252 recebe o aviso na hora,
 // consulta o ERP com a API do Claude e grava a resposta aos pedaços; aqui ela aparece pelo realtime.
 // Só aparece para quem está em assistente_usuarios (rpc assistente_liberado).
 // Solicitações (p52, 22/12/2026): o agente só propõe (assistente_acoes); o cartão mostra o que será gravado e a
 // gravação acontece no clique em Confirmar, com o login do usuário (rpc assistente_confirmar_acao).
-import { Bot, Check, FileText, Loader2, MessageSquarePlus, Paperclip, Send, X, History, AlertTriangle } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, FileText, Loader2, MessageSquarePlus, Paperclip, Send, X, History, AlertTriangle } from "lucide-react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { mensagemErro } from "./erros";
+import Kaltinho from "./Kaltinho";
+import { poseKaltinho } from "./kaltinhoPose";
 import { supabase } from "./supabase";
 
 type Mensagem = {
@@ -330,6 +332,26 @@ export default function AssistenteErp({
     return () => clearInterval(t);
   }, [aberto, respondendo, recarregar]);
 
+  // Pose do Kaltinho: comemora por alguns segundos quando a resposta termina com ele à vista (abrir conversa antiga não conta).
+  const [acabouDeResponder, setAcabouDeResponder] = useState(false);
+  const respondiaEm = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (respondendo) {
+      respondiaEm.current = conversaId;
+      setAcabouDeResponder(false);
+      return;
+    }
+    const terminou = !!conversaId && respondiaEm.current === conversaId;
+    respondiaEm.current = null;
+    setAcabouDeResponder(terminou);
+    if (!terminou) return;
+    const t = setTimeout(() => setAcabouDeResponder(false), 8000);
+    return () => clearTimeout(t);
+  }, [respondendo, conversaId]);
+  const pose = poseKaltinho({ mensagens, respondendo, enviando, digitando: !!texto.trim() || arquivos.length > 0 || arrastando, acabouDeResponder });
+  const gerando = mensagens.find((m) => m.papel === "assistente" && m.status === "gerando");
+  const situacao = gerando ? (pose === "escrevendo" ? "Escrevendo…" : gerando.etapa || "Pensando…") : respondendo ? "Enviando ao Kaltinho…" : null;
+
   const parada = mensagens.find((m) => m.papel === "usuario" && m.status === "pendente" && agora - new Date(m.criada_em).getTime() > 20000);
 
   const escolherArquivos = (novos: File[]) => {
@@ -440,20 +462,20 @@ export default function AssistenteErp({
           onClick={() => setAberto(true)}
           className="fixed bottom-5 right-5 z-40 h-14 w-14 rounded-full shadow-lg text-white flex items-center justify-center hover:scale-105 transition"
           style={{ background: COR }}
-          title="Assistente do ERP"
-          aria-label="Abrir o assistente do ERP"
+          title="Kaltinho, o assistente do ERP"
+          aria-label="Abrir o Kaltinho, assistente do ERP"
         >
-          <Bot className="h-7 w-7" />
+          <Kaltinho largura={46} />
         </button>
       )}
 
       {aberto && (
         <div className="fixed z-50 inset-0 md:inset-auto md:bottom-5 md:right-5 md:w-[420px] md:h-[640px] md:max-h-[calc(100vh-2.5rem)] bg-white md:rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-slate-200">
           <div className="flex items-center gap-2 px-4 py-3 text-white" style={{ background: COR }}>
-            <Bot className="h-5 w-5" />
+            <Kaltinho largura={34} />
             <div className="flex-1 min-w-0">
-              <p className="font-semibold leading-tight">Assistente do ERP</p>
-              <p className="text-xs text-white/80 leading-tight">Consultas e solicitações • nada é gravado sem você confirmar</p>
+              <p className="font-semibold leading-tight">Kaltinho</p>
+              <p className="text-xs text-white/80 leading-tight">Assistente do ERP • nada é gravado sem você confirmar</p>
             </div>
             <button onClick={() => setVerHistorico((v) => !v)} className="p-1.5 rounded hover:bg-white/15" title="Conversas anteriores">
               <History className="h-4 w-4" />
@@ -494,7 +516,7 @@ export default function AssistenteErp({
             <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3 bg-slate-50/60">
               {mensagens.length === 0 && (
                 <div className="text-sm text-slate-600 space-y-3 p-2">
-                  <p>Pergunte sobre o ERP e as obras em linguagem normal. Também preparo tarefas, registros no diário, solicitações de previsão{aceitaAnexo ? " e pedidos de compra a partir do PDF da cotação" : ""} para você confirmar.</p>
+                  <p>Oi, eu sou o Kaltinho! Pergunte sobre o ERP e as obras em linguagem normal. Também preparo tarefas, registros no diário, solicitações de previsão{aceitaAnexo ? " e pedidos de compra a partir do PDF da cotação" : ""} para você confirmar.</p>
                   <div className="space-y-2">
                     {SUGESTOES.map((s) => (
                       <button key={s} onClick={() => enviar(s)} className="block w-full text-left text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-400">
@@ -518,31 +540,26 @@ export default function AssistenteErp({
                   </div>
                 ) : (
                   <div key={m.id} className="flex flex-col items-start">
-                    <div className={`max-w-[92%] rounded-2xl rounded-bl-sm px-3 py-2 bg-white border ${m.status === "erro" ? "border-red-200" : "border-slate-200"} text-slate-800`}>
-                      {m.conteudo ? <Markdown texto={m.conteudo} /> : null}
-                      {m.status === "gerando" && (
-                        <p className="flex items-center gap-1.5 text-xs text-slate-500 mt-1">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" /> {m.etapa || "Escrevendo…"}
-                        </p>
-                      )}
-                      {m.status === "erro" && !m.conteudo && <p className="text-sm text-red-600">Não consegui responder. Tente de novo.</p>}
-                    </div>
+                    {(m.conteudo || m.status === "erro") && (
+                      <div className={`max-w-[92%] rounded-2xl rounded-bl-sm px-3 py-2 bg-white border ${m.status === "erro" ? "border-red-200" : "border-slate-200"} text-slate-800`}>
+                        {m.conteudo ? <Markdown texto={m.conteudo} /> : <p className="text-sm text-red-600">Não consegui responder. Tente de novo.</p>}
+                      </div>
+                    )}
                     {acoes.filter((a) => a.mensagem_id === m.id).map((a) => (
                       <CartaoAcao key={a.id} acao={a} agora={agora} ocupado={decidindo === a.id} onDecidir={decidir} />
                     ))}
                   </div>
                 ),
               )}
-              {mensagens.some((m) => m.papel === "usuario" && m.status === "pendente") && !mensagens.some((m) => m.papel === "assistente" && m.status === "gerando") && (
-                <p className="flex items-center gap-1.5 text-xs text-slate-500 px-1">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Enviando ao assistente…
-                </p>
-              )}
               {parada && (
                 <p className="flex items-start gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
-                  <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" /> O assistente não respondeu ainda. Ele pode estar fora do ar no servidor; a pergunta fica guardada e é respondida quando ele voltar.
+                  <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" /> O Kaltinho não respondeu ainda. Ele pode estar fora do ar no servidor; a pergunta fica guardada e é respondida quando ele voltar.
                 </p>
               )}
+              <div className="flex items-center gap-2 pt-2">
+                <Kaltinho pose={pose} largura={80} todas />
+                <p className="text-xs text-slate-500" role="status">{situacao}</p>
+              </div>
               <div ref={fim} />
             </div>
           )}

@@ -1,0 +1,40 @@
+.kaltinho { position: relative; display: inline-block; flex-shrink: 0; width: var(--kaltinho-l); aspect-ratio: 543 / 600; pointer-events: none; }
+.kaltinho-pose { position: absolute; inset: 0; transform-origin: 50% 90%; }
+.kaltinho-pose img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
+.kaltinho-piscada { opacity: 0; animation: kaltinho-piscar 4.2s infinite; }
+.kaltinho-base { animation: kaltinho-respirar 3.6s ease-in-out infinite; }
+.kaltinho-escutando { animation: kaltinho-escutar 3.2s ease-in-out infinite; }
+.kaltinho-pensando { animation: kaltinho-pensar 4s ease-in-out infinite; }
+.kaltinho-pensando .kaltinho-braco { transform-origin: 32% 72%; animation: kaltinho-queixo 1.6s ease-in-out infinite; }
+.kaltinho-escrevendo { animation: kaltinho-respirar 2.4s ease-in-out infinite; }
+.kaltinho-escrevendo .kaltinho-braco { transform-origin: 32% 72%; animation: kaltinho-lapis 1.8s linear infinite; }
+.kaltinho-feliz { animation: kaltinho-respirar 2s ease-in-out infinite; }
+.kaltinho-feliz .kaltinho-braco { transform-origin: 72% 64%; animation: kaltinho-joinha 1.5s ease-in-out infinite; }
+.kaltinho-muito_feliz { animation: kaltinho-pular 0.9s cubic-bezier(0.3, 0.6, 0.5, 1) infinite; }
+
+@keyframes kaltinho-piscar { 0%, 94%, 99%, 100% { opacity: 0; } 95%, 98% { opacity: 1; } }
+@keyframes kaltinho-respirar { 50% { transform: translateY(-1.5%) scale(1.012); } }
+@keyframes kaltinho-escutar { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(7deg); } }
+@keyframes kaltinho-pensar { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes kaltinho-queixo { 0%, 50%, 100% { transform: none; } 15%, 35% { transform: rotate(3.5deg); } 25% { transform: rotate(0.5deg); } }
+/* traços do lápis: avança como numa linha e volta para o começo */
+@keyframes kaltinho-lapis {
+  0%, 100% { transform: translateX(-1.2%) rotate(0deg); }
+  10% { transform: translateX(-0.8%) rotate(-4deg); }
+  20% { transform: translateX(-0.4%) rotate(1.5deg); }
+  30% { transform: translateX(0) rotate(-3.5deg); }
+  40% { transform: translateX(0.4%) rotate(2deg); }
+  50% { transform: translateX(0.8%) rotate(-4deg); }
+  60% { transform: translateX(1.2%) rotate(1.5deg); }
+  70% { transform: translateX(1.6%) rotate(-3deg); }
+  80% { transform: translateX(1.8%) rotate(1deg); }
+  90% { transform: translateX(0.3%) rotate(-6deg); }
+}
+@keyframes kaltinho-joinha { 0%, 60%, 100% { transform: none; } 15%, 45% { transform: rotate(-8deg); } 30% { transform: rotate(3deg); } }
+@keyframes kaltinho-pular {
+  0%, 100% { transform: scale(1.05, 0.94); }
+  20% { transform: translateY(-3%) scale(0.98, 1.03) rotate(-3deg); }
+  50% { transform: translateY(-9%) rotate(3deg); }
+  80% { transform: translateY(-2%) rotate(0deg); }
+}
+@media (prefers-reduced-motion: reduce) { .kaltinho-pose, .kaltinho-pose img { animation: none !important; } }
