@@ -4,8 +4,9 @@
 // Só aparece para quem está em assistente_usuarios (rpc assistente_liberado).
 // Solicitações (p52, 22/12/2026): o agente só propõe (assistente_acoes); o cartão mostra o que será gravado e a
 // gravação acontece no clique em Confirmar, com o login do usuário (rpc assistente_confirmar_acao).
-import { Check, FileText, Loader2, MessageSquarePlus, Paperclip, Send, X, History, AlertTriangle } from "lucide-react";
+import { Check, FileText, Loader2, MessageSquarePlus, Mic, Paperclip, Send, Square, X, History, AlertTriangle } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useDitado } from "./ditado";
 import { mensagemErro } from "./erros";
 import Kaltinho from "./Kaltinho";
 import { poseKaltinho } from "./kaltinhoPose";
@@ -200,6 +201,11 @@ export default function AssistenteErp({
   const [erro, setErro] = useState("");
   const [agora, setAgora] = useState(Date.now());
   const fim = useRef<HTMLDivElement>(null);
+  const { disponivel: temDitado, ouvindo, iniciar: ouvir, parar: pararDeOuvir, cancelar: cancelarDitado } = useDitado({
+    onTexto: (t) => setTexto(t.slice(0, 4000)),
+    onErro: setErro,
+  });
+  useEffect(() => cancelarDitado, [aberto, conversaId, cancelarDitado]);
 
   useEffect(() => {
     if (!usuarioId) return;
@@ -348,9 +354,9 @@ export default function AssistenteErp({
     const t = setTimeout(() => setAcabouDeResponder(false), 8000);
     return () => clearTimeout(t);
   }, [respondendo, conversaId]);
-  const pose = poseKaltinho({ mensagens, respondendo, enviando, digitando: !!texto.trim() || arquivos.length > 0 || arrastando, acabouDeResponder });
+  const pose = poseKaltinho({ mensagens, respondendo, enviando, digitando: !!texto.trim() || arquivos.length > 0 || arrastando || ouvindo, acabouDeResponder });
   const gerando = mensagens.find((m) => m.papel === "assistente" && m.status === "gerando");
-  const situacao = gerando ? (pose === "escrevendo" ? "Escrevendo…" : gerando.etapa || "Pensando…") : respondendo ? "Enviando ao Kaltinho…" : null;
+  const situacao = gerando ? (pose === "escrevendo" ? "Escrevendo…" : gerando.etapa || "Pensando…") : respondendo ? "Enviando ao Kaltinho…" : ouvindo ? "Ouvindo… pode falar" : null;
 
   const parada = mensagens.find((m) => m.papel === "usuario" && m.status === "pendente" && agora - new Date(m.criada_em).getTime() > 20000);
 
@@ -418,6 +424,7 @@ export default function AssistenteErp({
     const anexar = pergunta ? [] : arquivos;
     const conteudo = (pergunta ?? texto).trim() || (anexar.length ? "Veja o anexo." : "");
     if (!conteudo || !usuarioId || enviando || respondendo) return;
+    cancelarDitado();
     setEnviando(true);
     setErro("");
     try {
@@ -604,7 +611,10 @@ export default function AssistenteErp({
             )}
             <textarea
               value={texto}
-              onChange={(e) => setTexto(e.target.value)}
+              onChange={(e) => {
+                cancelarDitado();
+                setTexto(e.target.value);
+              }}
               onPaste={(e) => {
                 // célula do Excel vem com texto e imagem: aí vale o texto
                 const colados = Array.from(e.clipboardData.files);
@@ -620,9 +630,26 @@ export default function AssistenteErp({
               }}
               rows={1}
               maxLength={4000}
-              placeholder={respondendo ? "Aguarde a resposta…" : "Pergunte sobre o ERP…"}
+              placeholder={respondendo ? "Aguarde a resposta…" : ouvindo ? "Pode falar…" : "Pergunte sobre o ERP…"}
               className="flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-slate-500 max-h-32"
             />
+            {temDitado && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (ouvindo) return pararDeOuvir();
+                  setErro("");
+                  ouvir(texto);
+                }}
+                disabled={enviando || respondendo}
+                className={`h-9 w-9 shrink-0 rounded-full flex items-center justify-center disabled:opacity-40 ${ouvindo ? "bg-red-600 text-white motion-safe:animate-pulse" : "text-slate-600 hover:bg-slate-100"}`}
+                title={ouvindo ? "Parar de ouvir" : "Falar em vez de digitar"}
+                aria-label={ouvindo ? "Parar de ouvir" : "Falar em vez de digitar"}
+                aria-pressed={ouvindo}
+              >
+                {ouvindo ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-5 w-5" />}
+              </button>
+            )}
             <button
               type="submit"
               disabled={(!texto.trim() && !arquivos.length) || enviando || respondendo}
