@@ -7,6 +7,7 @@ type Reconhecedor = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  maxAlternatives: number;
   onresult: ((e: Evento) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
@@ -21,9 +22,35 @@ function classeReconhecedor(): (new () => Reconhecedor) | undefined {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition;
 }
 
-/** Códigos de obra e família falados: "2115 ponto 470" vira "2115.470". */
+/** Palavras que o navegador costuma ouvir errado e que não se usam no app. Só entra aqui o que não tem outro sentido no dia a dia. */
+const TROCAS: [RegExp, string][] = [
+  [/\bdivis(ão|ões)(?![\p{L}])/giu, "previs$1"], // caso real de 22/12/2026
+];
+
+/** Códigos de obra e família falados: "2115 ponto 470" vira "2115.470". Também corrige as TROCAS. */
 export function arrumarFala(fala: string): string {
-  return fala.replace(/\s+/g, " ").trim().replace(/(\d)\s*ponto\s*(?=\d)/gi, "$1.");
+  const texto = fala.replace(/\s+/g, " ").trim().replace(/(\d)\s*ponto\s*(?=\d)/gi, "$1.");
+  return TROCAS.reduce(
+    (t, [de, para]) => t.replace(de, (achado, fim) => {
+      const novo = para.replace("$1", fim);
+      return /^\p{Lu}/u.test(achado) ? novo[0].toUpperCase() + novo.slice(1) : novo;
+    }),
+    texto,
+  );
+}
+
+const VOCABULARIO =
+  /(?<!\p{L})(previs(ão|ões)|obras?|famílias?|saldos?|pedidos?|solicitaç(ão|ões)|fornecedor(es)?|clientes?|estoque|materia(l|is)|notas?|fisca(l|is)|fretes?|romaneios?|faturamentos?|rentabilidade|margem|tarefas?|diário|cotaç(ão|ões)|parcelas?|vencimentos?)(?!\p{L})/giu;
+
+/**
+ * O navegador manda mais de um palpite por trecho: fica o que tem mais palavras do ERP (empate = o primeiro).
+ * Palpite com números diferentes do primeiro não entra, para não trocar o código da obra.
+ */
+export function escolherFala(palpites: string[]): string {
+  const numeros = (t: string) => (arrumarFala(t).match(/\d+/g) ?? []).join(" ");
+  const pontos = (t: string) => (t.match(VOCABULARIO) ?? []).length;
+  const primeiro = palpites[0] ?? "";
+  return palpites.reduce((melhor, p) => (numeros(p) === numeros(primeiro) && pontos(p) > pontos(melhor) ? p : melhor), primeiro);
 }
 
 /** Junta o que já estava no campo com o que foi falado. */
@@ -81,9 +108,10 @@ export function useDitado({ onTexto, onErro }: { onTexto: (texto: string) => voi
       const r = new Classe();
       r.lang = "pt-BR";
       r.interimResults = true;
+      r.maxAlternatives = 5;
       r.continuous = !/Android/i.test(navigator.userAgent); // no Android o modo contínuo repete as palavras
       r.onresult = (e) => {
-        const fala = Array.from(e.results, (x) => x[0].transcript).join(" ");
+        const fala = Array.from(e.results, (x) => escolherFala(Array.from(x, (a) => a.transcript))).join(" ");
         avisar.current.onTexto(juntarFala(antes, fala));
       };
       r.onerror = (e) => {
