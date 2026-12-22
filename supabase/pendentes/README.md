@@ -103,3 +103,7 @@ Aplicar um por vez, com ensaio em transacao desfeita antes, e regenerar `supabas
 - `p49_obra_finalizada_so_consulta.sql` - **APLICADA em 17/12/2026** (migracao `p49_obra_finalizada_so_consulta`). Obra finalizada so
   consulta tambem no banco: gatilho recusa a escrita vinda do app; o robo (sem JWT) segue gravando. Antes a trava era so na
   tela. Garantia e documentos pendentes seguem liberados (decisao do Carlos). Ensaiada em transacao desfeita em 17/12/2026; `supabase/schema` ainda NAO regenerado.
+- `p54_permissoes_sequencias_gatilhos.sql` - tira de `authenticated` o UPDATE (setval) de tres sequencias (chat da p51 e
+  orcamento da p50) e o EXECUTE de duas funcoes de gatilho (p22 e p30); sequencia nova passa a nascer sem UPDATE. Nao muda
+  dados nem telas; app e robo nao mudam. Ensaiada em transacao desfeita em 22/12/2026 (97 testes de banco com ela aplicada).
+  **Aplicada em 22/12/2026** (migracao `p54_permissoes_sequencias_gatilhos`). Testes: `test_seguranca_pacote1_banco.py` e `test_seguranca_pacote4_banco.py`.
