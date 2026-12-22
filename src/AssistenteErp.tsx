@@ -2,8 +2,11 @@
 // O app só grava a pergunta (status 'pendente'). O agente no servidor 192.168.1.252 recebe o aviso na hora,
 // consulta o ERP com a API do Claude e grava a resposta aos pedaços; aqui ela aparece pelo realtime.
 // Só aparece para quem está em assistente_usuarios (rpc assistente_liberado).
-import { Bot, Loader2, MessageSquarePlus, Send, X, History, AlertTriangle } from "lucide-react";
+// Solicitações (p52, 22/12/2026): o agente só propõe (assistente_acoes); o cartão mostra o que será gravado e a
+// gravação acontece no clique em Confirmar, com o login do usuário (rpc assistente_confirmar_acao).
+import { Bot, Check, FileText, Loader2, MessageSquarePlus, Paperclip, Send, X, History, AlertTriangle } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { mensagemErro } from "./erros";
 import { supabase } from "./supabase";
 
 type Mensagem = {
@@ -14,11 +17,38 @@ type Mensagem = {
   status: string;
   etapa: string | null;
   criada_em: string;
+  anexos?: { nome: string }[] | null;
+};
+
+export type AcaoAssistente = {
+  id: string;
+  mensagem_id: number;
+  tipo: "tarefa" | "diario" | "previsao" | "pedido_compra";
+  titulo: string;
+  resumo: { rotulo: string; valor: string }[];
+  dados: Record<string, unknown>;
+  status: "aguardando" | "confirmada" | "cancelada" | "substituida" | "erro";
+  erro: string | null;
+  registro_id: string | null;
+  expira_em: string;
 };
 
 type Conversa = { id: string; titulo: string | null; atualizada_em: string };
 
 const COR = "#2A6377";
+const BUCKET = "assistente-anexos";
+const MAX_ANEXOS = 3;
+const TIPOS_ANEXO = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+const COLUNAS = "id, conversa_id, papel, conteudo, status, etapa, criada_em, anexos";
+
+// Motivo da recusa, ou null se o arquivo serve (limites iguais aos do agente, mcp-prosyst/anexos.py).
+function problemaAnexo(f: File): string | null {
+  if (!TIPOS_ANEXO.includes(f.type)) return `${f.name}: só PDF, JPG, PNG ou WEBP.`;
+  if (f.type === "application/pdf" && f.size > 10 * 1024 * 1024) return `${f.name}: o PDF pode ter até 10 MB.`;
+  if (f.type !== "application/pdf" && f.size > 3_700_000) return `${f.name}: a foto pode ter até 3,5 MB.`;
+  return null;
+}
+
 const SUGESTOES = [
   "Quais previsões estão em aberto na obra 2115?",
   "Qual o saldo da família 2115.470?",
@@ -88,16 +118,82 @@ function Markdown({ texto }: { texto: string }) {
   return <div className="text-sm leading-relaxed break-words">{blocos}</div>;
 }
 
+// ---------------------------------------------------------------- cartão da solicitação
+
+const FEITO: Record<AcaoAssistente["tipo"], string> = {
+  tarefa: "Tarefa criada.",
+  diario: "Registrado no diário.",
+  previsao: "Solicitação enviada. O robô simula no ERP e ela segue para aprovação.",
+  pedido_compra: "Enviado. O robô gera o pedido no ERP em até 5 minutos; acompanhe em Pedidos de compra (cotações aprovadas).",
+};
+
+function CartaoAcao({ acao, agora, ocupado, onDecidir }: { acao: AcaoAssistente; agora: number; ocupado: boolean; onDecidir: (a: AcaoAssistente, confirmar: boolean) => void }) {
+  const vencida = acao.status === "aguardando" && new Date(acao.expira_em).getTime() < agora;
+  return (
+    <div className="mt-2 max-w-[92%] rounded-xl border border-slate-300 bg-white overflow-hidden">
+      <p className="px-3 py-2 text-sm font-semibold text-slate-800 border-b border-slate-200 bg-slate-50">{acao.titulo}</p>
+      <dl className="px-3 py-2 space-y-1.5 text-sm">
+        {acao.resumo.map((r, i) => (
+          <div key={i}>
+            <dt className="text-xs text-slate-500">{r.rotulo}</dt>
+            <dd className="text-slate-800 whitespace-pre-wrap break-words">{r.valor}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="px-3 py-2 border-t border-slate-200 text-sm">
+        {acao.status === "aguardando" && !vencida && (
+          <div className="flex gap-2">
+            <button
+              onClick={() => onDecidir(acao, true)}
+              disabled={ocupado}
+              className="flex-1 min-h-10 rounded-lg text-white font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+              style={{ background: COR }}
+            >
+              {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Confirmar
+            </button>
+            <button
+              onClick={() => onDecidir(acao, false)}
+              disabled={ocupado}
+              className="min-h-10 px-4 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
+        {vencida && <p className="text-slate-500">Venceu sem confirmação. Peça de novo ao assistente.</p>}
+        {acao.status === "confirmada" && (
+          <p className="flex items-start gap-1.5 text-emerald-700"><Check className="h-4 w-4 mt-0.5 shrink-0" /> {FEITO[acao.tipo]}</p>
+        )}
+        {acao.status === "cancelada" && <p className="text-slate-500">Cancelada. Nada foi gravado.</p>}
+        {acao.status === "substituida" && <p className="text-slate-500">Trocada por uma solicitação mais nova.</p>}
+        {acao.status === "erro" && <p className="text-red-600">Não foi gravada: {acao.erro}</p>}
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- componente
 
-export default function AssistenteErp({ usuarioId }: { usuarioId: string | undefined }) {
+export default function AssistenteErp({
+  usuarioId,
+  onConfirmada,
+}: {
+  usuarioId: string | undefined;
+  onConfirmada?: (acao: AcaoAssistente) => void;
+}) {
   const [liberado, setLiberado] = useState(false);
   const [aberto, setAberto] = useState(false);
   const [verHistorico, setVerHistorico] = useState(false);
   const [conversas, setConversas] = useState<Conversa[]>([]);
   const [conversaId, setConversaId] = useState<string | null>(null);
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
+  const [acoes, setAcoes] = useState<AcaoAssistente[]>([]);
+  const [decidindo, setDecidindo] = useState<string | null>(null);
   const [texto, setTexto] = useState("");
+  const [arquivos, setArquivos] = useState<File[]>([]);
+  const [aceitaAnexo, setAceitaAnexo] = useState(false); // só depois da p53
+  const seletor = useRef<HTMLInputElement>(null);
+  const [arrastando, setArrastando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
   const [agora, setAgora] = useState(Date.now());
@@ -106,6 +202,7 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
   useEffect(() => {
     if (!usuarioId) return;
     supabase.rpc("assistente_liberado").then(({ data, error }) => setLiberado(!error && data === true));
+    supabase.from("assistente_mensagens").select("anexos").limit(1).then(({ error }) => setAceitaAnexo(!error));
   }, [usuarioId]);
 
   const carregarConversas = useCallback(async () => {
@@ -129,16 +226,53 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
     if (!id) return;
     const { data } = await supabase
       .from("assistente_mensagens")
-      .select("id, conversa_id, papel, conteudo, status, etapa, criada_em")
+      .select(aceitaAnexo ? COLUNAS : COLUNAS.replace(", anexos", ""))
       .eq("conversa_id", id)
       .order("id");
-    if (conversaRef.current === id && data) setMensagens(data as Mensagem[]);
-  }, []);
+    if (conversaRef.current === id && data) setMensagens(data as unknown as Mensagem[]);
+  }, [aceitaAnexo]);
 
   useEffect(() => {
     if (!conversaId) setMensagens([]);
     else recarregar();
   }, [conversaId, recarregar]);
+
+  // Cartões: o agente grava as propostas antes de concluir a resposta, então basta buscar quando uma termina.
+  const respostasProntas = mensagens.filter((m) => m.papel === "assistente" && m.status === "concluida").length;
+  useEffect(() => {
+    setAcoes([]);
+  }, [conversaId]);
+  useEffect(() => {
+    if (!conversaId || !respostasProntas) return;
+    supabase
+      .from("assistente_acoes")
+      .select("id, mensagem_id, tipo, titulo, resumo, dados, status, erro, registro_id, expira_em")
+      .eq("conversa_id", conversaId)
+      .order("criada_em")
+      .then(({ data }) => {
+        if (conversaRef.current === conversaId && data) {
+          setAgora(Date.now());
+          setAcoes(data as AcaoAssistente[]);
+        }
+      });
+  }, [conversaId, respostasProntas]);
+
+  const decidir = async (acao: AcaoAssistente, confirmar: boolean) => {
+    if (decidindo) return;
+    setDecidindo(acao.id);
+    setErro("");
+    try {
+      const { data, error } = await supabase.rpc(confirmar ? "assistente_confirmar_acao" : "assistente_cancelar_acao", { p_id: acao.id });
+      if (error) throw error;
+      const nova = data as AcaoAssistente;
+      setAcoes((atual) => atual.map((x) => (x.id === nova.id ? { ...x, ...nova } : x)));
+      if (confirmar && nova.status === "confirmada") onConfirmada?.(nova);
+    } catch (e) {
+      setErro(mensagemErro(e, confirmar ? "Não foi possível confirmar." : "Não foi possível cancelar."));
+    } finally {
+      setDecidindo(null);
+    }
+  };
 
   // Realtime: um canal por usuário, aberto junto com o balão (antes da primeira pergunta, para não perder o
   // começo da resposta). Insert e update: o texto vem aos pedaços. Ao conectar, recarrega para cobrir o intervalo.
@@ -173,15 +307,16 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
 
   useEffect(() => {
     fim.current?.scrollIntoView({ block: "end" });
-  }, [mensagens, aberto]);
+  }, [mensagens, acoes, aberto]);
 
   // Relógio para avisar quando a pergunta fica parada (agente fora do ar).
   const temPendente = mensagens.some((m) => m.papel === "usuario" && m.status === "pendente");
+  const temCartaoAberto = acoes.some((a) => a.status === "aguardando"); // cartão vence em 1 hora
   useEffect(() => {
-    if (!temPendente) return;
-    const t = setInterval(() => setAgora(Date.now()), 2000);
+    if (!temPendente && !temCartaoAberto) return;
+    const t = setInterval(() => setAgora(Date.now()), temPendente ? 2000 : 30000);
     return () => clearInterval(t);
-  }, [temPendente]);
+  }, [temPendente, temCartaoAberto]);
 
   const respondendo = mensagens.some(
     (m) => (m.papel === "usuario" && (m.status === "pendente" || m.status === "processando")) || (m.papel === "assistente" && m.status === "gerando"),
@@ -197,12 +332,74 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
 
   const parada = mensagens.find((m) => m.papel === "usuario" && m.status === "pendente" && agora - new Date(m.criada_em).getTime() > 20000);
 
+  const escolherArquivos = (novos: File[]) => {
+    if (!aceitaAnexo || !novos.length) return;
+    const problema = novos.map(problemaAnexo).find(Boolean) ?? (arquivos.length + novos.length > MAX_ANEXOS ? `Até ${MAX_ANEXOS} arquivos por mensagem.` : null);
+    setErro(problema ?? "");
+    if (!problema) setArquivos((atual) => [...atual, ...novos]);
+  };
+
+  // Arrastar do Explorer: com o balão aberto, solte em qualquer lugar da tela (sem isso o navegador sai do app e abre o
+  // arquivo). Áreas da tela que já recebem arquivo continuam valendo.
+  const soltar = useRef<(novos: File[]) => void>(() => {});
+  useEffect(() => {
+    soltar.current = (novos) => {
+      if (enviando || respondendo) setErro("Aguarde a resposta para anexar.");
+      else escolherArquivos(novos);
+    };
+  });
+  useEffect(() => {
+    if (!aberto || !aceitaAnexo) return;
+    const nosso = (e: DragEvent) =>
+      !e.defaultPrevented && !!e.dataTransfer?.types.includes("Files") && !(e.target instanceof Element && e.target.closest('input[type="file"]'));
+    const sobre = (e: DragEvent) => {
+      if (!nosso(e)) return setArrastando(false);
+      e.preventDefault();
+      setArrastando(true);
+    };
+    const saiu = (e: DragEvent) => {
+      if (!e.relatedTarget) setArrastando(false);
+    };
+    const solto = (e: DragEvent) => {
+      setArrastando(false);
+      if (!nosso(e)) return;
+      e.preventDefault();
+      soltar.current(Array.from(e.dataTransfer?.files ?? []));
+    };
+    window.addEventListener("dragover", sobre);
+    window.addEventListener("dragleave", saiu);
+    window.addEventListener("drop", solto);
+    return () => {
+      window.removeEventListener("dragover", sobre);
+      window.removeEventListener("dragleave", saiu);
+      window.removeEventListener("drop", solto);
+      setArrastando(false);
+    };
+  }, [aberto, aceitaAnexo]);
+
+  // Guarda na pasta do usuário e devolve o link assinado que o agente usa para ler o arquivo (24 horas).
+  const subirAnexos = async (lista: File[]) => {
+    const enviados: { nome: string; caminho: string; url: string }[] = [];
+    for (const f of lista) {
+      const ext = f.type === "application/pdf" ? "pdf" : f.type.split("/")[1];
+      const caminho = `${usuarioId}/${crypto.randomUUID()}.${ext}`;
+      const { error } = await supabase.storage.from(BUCKET).upload(caminho, f, { contentType: f.type });
+      if (error) throw error;
+      const { data, error: erroLink } = await supabase.storage.from(BUCKET).createSignedUrl(caminho, 24 * 60 * 60);
+      if (erroLink) throw erroLink;
+      enviados.push({ nome: f.name.slice(0, 200), caminho, url: data.signedUrl });
+    }
+    return enviados;
+  };
+
   const enviar = async (pergunta?: string) => {
-    const conteudo = (pergunta ?? texto).trim();
+    const anexar = pergunta ? [] : arquivos;
+    const conteudo = (pergunta ?? texto).trim() || (anexar.length ? "Veja o anexo." : "");
     if (!conteudo || !usuarioId || enviando || respondendo) return;
     setEnviando(true);
     setErro("");
     try {
+      const anexos = anexar.length ? await subirAnexos(anexar) : null;
       let id = conversaId;
       if (!id) {
         const { data, error } = await supabase.from("assistente_conversas").insert({ usuario_id: usuarioId }).select("id").single();
@@ -212,12 +409,14 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
       }
       const { data: msg, error } = await supabase
         .from("assistente_mensagens")
-        .insert({ conversa_id: id, usuario_id: usuarioId, papel: "usuario", conteudo, status: "pendente" })
-        .select("id, conversa_id, papel, conteudo, status, etapa, criada_em")
+        .insert({ conversa_id: id, usuario_id: usuarioId, papel: "usuario", conteudo, status: "pendente", ...(anexos ? { anexos } : {}) })
+        .select(aceitaAnexo ? COLUNAS : COLUNAS.replace(", anexos", ""))
         .single();
       if (error) throw error;
-      setMensagens((atual) => (atual.some((x) => x.id === msg.id) ? atual : [...atual, msg as Mensagem]));
+      const nova = msg as unknown as Mensagem;
+      setMensagens((atual) => (atual.some((x) => x.id === nova.id) ? atual : [...atual, nova]));
       setTexto("");
+      if (anexos) setArquivos([]);
     } catch (e) {
       setErro("Não foi possível enviar: " + ((e as { message?: string })?.message ?? "erro desconhecido"));
     } finally {
@@ -227,6 +426,7 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
 
   const novaConversa = () => {
     setConversaId(null);
+    setArquivos([]);
     setVerHistorico(false);
     setErro("");
   };
@@ -253,7 +453,7 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
             <Bot className="h-5 w-5" />
             <div className="flex-1 min-w-0">
               <p className="font-semibold leading-tight">Assistente do ERP</p>
-              <p className="text-xs text-white/80 leading-tight">Consultas ao ERP • somente leitura</p>
+              <p className="text-xs text-white/80 leading-tight">Consultas e solicitações • nada é gravado sem você confirmar</p>
             </div>
             <button onClick={() => setVerHistorico((v) => !v)} className="p-1.5 rounded hover:bg-white/15" title="Conversas anteriores">
               <History className="h-4 w-4" />
@@ -266,6 +466,13 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
             </button>
           </div>
 
+          {arrastando && (
+            <div className="absolute inset-0 z-10 m-2 rounded-xl border-2 border-dashed border-slate-400 bg-white/95 flex flex-col items-center justify-center gap-2 text-slate-700 pointer-events-none">
+              <Paperclip className="h-7 w-7" />
+              <p className="font-medium">Solte para anexar</p>
+              <p className="text-xs text-slate-500">PDF ou foto, até {MAX_ANEXOS} arquivos</p>
+            </div>
+          )}
           {verHistorico ? (
             <div className="flex-1 overflow-y-auto">
               {conversas.length === 0 && <p className="p-4 text-sm text-slate-500">Nenhuma conversa ainda.</p>}
@@ -287,7 +494,7 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
             <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3 bg-slate-50/60">
               {mensagens.length === 0 && (
                 <div className="text-sm text-slate-600 space-y-3 p-2">
-                  <p>Pergunte sobre o ERP em linguagem normal. Por enquanto eu consulto previsões (saldo, parcelas, baixas) de obras e projetos.</p>
+                  <p>Pergunte sobre o ERP e as obras em linguagem normal. Também preparo tarefas, registros no diário, solicitações de previsão{aceitaAnexo ? " e pedidos de compra a partir do PDF da cotação" : ""} para você confirmar.</p>
                   <div className="space-y-2">
                     {SUGESTOES.map((s) => (
                       <button key={s} onClick={() => enviar(s)} className="block w-full text-left text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-400">
@@ -302,10 +509,15 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
                   <div key={m.id} className="flex justify-end">
                     <div className="max-w-[85%] rounded-2xl rounded-br-sm px-3 py-2 text-sm text-white whitespace-pre-wrap" style={{ background: COR }}>
                       {m.conteudo}
+                      {m.anexos?.map((a, i) => (
+                        <p key={i} className="mt-1 flex items-center gap-1.5 text-xs text-white/90">
+                          <FileText className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">{a.nome}</span>
+                        </p>
+                      ))}
                     </div>
                   </div>
                 ) : (
-                  <div key={m.id} className="flex justify-start">
+                  <div key={m.id} className="flex flex-col items-start">
                     <div className={`max-w-[92%] rounded-2xl rounded-bl-sm px-3 py-2 bg-white border ${m.status === "erro" ? "border-red-200" : "border-slate-200"} text-slate-800`}>
                       {m.conteudo ? <Markdown texto={m.conteudo} /> : null}
                       {m.status === "gerando" && (
@@ -315,6 +527,9 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
                       )}
                       {m.status === "erro" && !m.conteudo && <p className="text-sm text-red-600">Não consegui responder. Tente de novo.</p>}
                     </div>
+                    {acoes.filter((a) => a.mensagem_id === m.id).map((a) => (
+                      <CartaoAcao key={a.id} acao={a} agora={agora} ocupado={decidindo === a.id} onDecidir={decidir} />
+                    ))}
                   </div>
                 ),
               )}
@@ -333,6 +548,18 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
           )}
 
           {erro && <p className="px-3 py-1.5 text-xs text-red-600 bg-red-50 border-t border-red-100">{erro}</p>}
+          {arquivos.length > 0 && (
+            <div className="px-3 pt-2 flex flex-wrap gap-1.5 border-t border-slate-200 bg-white">
+              {arquivos.map((f, i) => (
+                <span key={i} className="flex items-center gap-1.5 max-w-full rounded-lg bg-slate-100 pl-2 pr-1 py-1 text-xs text-slate-700">
+                  <FileText className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">{f.name}</span>
+                  <button type="button" onClick={() => setArquivos((atual) => atual.filter((_, k) => k !== i))} disabled={enviando} className="p-1 rounded hover:bg-slate-200" aria-label={`Tirar ${f.name}`}>
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -340,9 +567,34 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
             }}
             className="flex items-end gap-2 p-3 border-t border-slate-200 bg-white"
           >
+            {aceitaAnexo && (
+              <>
+                <input
+                  ref={seletor}
+                  type="file"
+                  multiple
+                  accept={TIPOS_ANEXO.join(",")}
+                  className="hidden"
+                  onChange={(e) => {
+                    escolherArquivos(Array.from(e.target.files ?? []));
+                    e.target.value = "";
+                  }}
+                />
+                <button type="button" onClick={() => seletor.current?.click()} disabled={enviando || respondendo} className="h-9 w-9 rounded-full text-slate-600 hover:bg-slate-100 flex items-center justify-center disabled:opacity-40" title="Anexar PDF ou foto (ou arraste o arquivo para a tela)" aria-label="Anexar PDF ou foto">
+                  <Paperclip className="h-5 w-5" />
+                </button>
+              </>
+            )}
             <textarea
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
+              onPaste={(e) => {
+                // célula do Excel vem com texto e imagem: aí vale o texto
+                const colados = Array.from(e.clipboardData.files);
+                if (!aceitaAnexo || !colados.length || e.clipboardData.types.includes("text/plain")) return;
+                e.preventDefault();
+                soltar.current(colados);
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -356,7 +608,7 @@ export default function AssistenteErp({ usuarioId }: { usuarioId: string | undef
             />
             <button
               type="submit"
-              disabled={!texto.trim() || enviando || respondendo}
+              disabled={(!texto.trim() && !arquivos.length) || enviando || respondendo}
               className="h-9 w-9 rounded-full text-white flex items-center justify-center disabled:opacity-40"
               style={{ background: COR }}
               aria-label="Enviar"

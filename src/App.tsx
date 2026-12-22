@@ -4372,7 +4372,15 @@ export default function App() {
         </Suspense>
       </main>
       {/* 21/12/2026: assistente do ERP (p51); só aparece para quem está em assistente_usuarios */}
-      <AssistenteErp usuarioId={usuarioAtual?.id} />
+      <AssistenteErp
+        usuarioId={usuarioAtual?.id}
+        onConfirmada={(acao) => {
+          if (acao.tipo !== "tarefa" || !acao.registro_id) return;
+          // mesmo e-mail e atualização do quadro da criação pela tela
+          enviarEmailAtribuicaoTarefa(acao.registro_id, acao.dados as Parameters<typeof enviarEmailAtribuicaoTarefa>[1]);
+          buscarTarefasKanban();
+        }}
+      />
     </div>
   );
 }

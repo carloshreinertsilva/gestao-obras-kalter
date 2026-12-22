@@ -247,6 +247,14 @@ export default function PedidosCompraImportados() {
   const alertasSc: string[] = [];
   if (previa && scs) {
     for (const i of previa.itens) {
+      if (i.familia) {
+        // sem SC: o robo cria a SC nesta familia
+        const cod = i.familia.split(".")[0];
+        const d = destinos.get(cod) || { nome: "SC nova", familias: new Set<string>() };
+        d.familias.add(i.familia);
+        destinos.set(cod, d);
+        continue;
+      }
       const s = scs.get(i.sc);
       if (!s) {
         alertasSc.push(
@@ -375,12 +383,12 @@ export default function PedidosCompraImportados() {
                 </tr>
               </thead>
               <tbody>
-                {previa.itens.map((i) => {
+                {previa.itens.map((i, n) => {
                   const s = scs?.get(i.sc);
                   const descricao = s?.descricao || i.descricao;
                   return (
-                    <tr key={i.sc} className="border-t">
-                      <td className="px-3 py-1.5">{i.sc}</td>
+                    <tr key={n} className="border-t">
+                      <td className="px-3 py-1.5">{i.familia ? "Nova" : i.sc}</td>
                       <td className="px-3 py-1.5">
                         <span className="text-slate-500 text-xs">
                           {i.material}
@@ -388,7 +396,9 @@ export default function PedidosCompraImportados() {
                         {descricao || ""}
                       </td>
                       <td className="px-3 py-1.5 whitespace-nowrap">
-                        {s ? (
+                        {i.familia ? (
+                          i.familia
+                        ) : s ? (
                           <>
                             {s.projeto || s.codigo_obra}
                             {s.situacao !== "sem_pedido" && (

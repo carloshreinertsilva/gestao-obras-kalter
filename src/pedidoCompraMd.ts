@@ -3,7 +3,7 @@
 // enviar: fornecedor, SCs, valores e total. Mudou o formato la, mudar aqui.
 
 export interface ItemCotacao {
-  sc: number;
+  sc: number; // 0 = item sem SC ("NOVA" no arquivo): o robo cria a SC junto com o pedido
   material: string;
   qtde: number;
   un: string;
@@ -11,6 +11,7 @@ export interface ItemCotacao {
   ipi: number;
   entrega: string; // AAAA-MM-DD
   total: number; // base + IPI, arredondados separadamente como o ERP
+  familia: string | null; // so no item sem SC (nos outros vem da SC)
   descricao: string | null; // da tabela legivel do MD (| SC | Material | Descricao | ...), quando houver
 }
 
@@ -42,19 +43,19 @@ export function valorItem(qtde: number, preco: number, ipi: number): number {
   return centavos(base + centavos((base * ipi) / 100));
 }
 
-// Tabela legivel do MD (fora do bloco de codigo): | SC | Material | Descricao | Qtd | ... -> SC -> descricao
-export function descricoesDaTabela(md: string): Map<number, string> {
-  const mapa = new Map<number, string>();
+// Tabela legivel do MD (fora do bloco de codigo): | SC | Material | Descricao | Qtd | ... -> "SC|material" -> descricao
+export function descricoesDaTabela(md: string): Map<string, string> {
+  const mapa = new Map<string, string>();
   for (const l of md.split(/\r?\n/)) {
     const c = l.trim().startsWith("|") ? l.split("|").map((x) => x.trim()) : [];
     // c[0] e c[ultimo] sao vazios (bordas da tabela)
     if (
       c.length >= 5 &&
-      /^\d+$/.test(c[1]) &&
+      /^(\d+|NOVA)$/i.test(c[1]) &&
       /^[0-9A-Za-z]+(\.[0-9A-Za-z]+)+$/.test(c[2]) &&
       c[3]
     )
-      mapa.set(Number(c[1]), c[3]);
+      mapa.set(`${c[1].toUpperCase()}|${c[2]}`, c[3]);
   }
   return mapa;
 }
@@ -111,9 +112,10 @@ export function lerCotacao(md: string): PreviaCotacao {
       r.frete = p[2];
       r.observacao = p[6] || null;
     } else if (p.length === 13) {
-      const [, sc, material, qtde, un, preco, ipi, , , entrega] = p;
+      const [, sc, material, qtde, un, preco, ipi, , , entrega, familia] = p;
+      const nova = sc.toUpperCase() === "NOVA";
       const item = {
-        sc: Number(sc),
+        sc: nova ? 0 : Number(sc),
         material,
         qtde: numero(qtde),
         un,
@@ -121,7 +123,8 @@ export function lerCotacao(md: string): PreviaCotacao {
         ipi: numero(ipi || "0"),
         entrega,
         total: 0,
-        descricao: descricoes.get(Number(sc)) ?? null,
+        familia: nova ? familia : null,
+        descricao: descricoes.get(`${sc.toUpperCase()}|${material}`) ?? null,
       };
       if (![item.sc, item.qtde, item.preco, item.ipi].every(Number.isFinite)) {
         r.problemas.push(`Linha com número inválido: ${l}`);

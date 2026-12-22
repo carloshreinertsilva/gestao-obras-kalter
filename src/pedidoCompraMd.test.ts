@@ -48,6 +48,18 @@ describe("lerCotacao", () => {
     ]);
   });
 
+  it("aceita item sem SC (NOVA), com a família e a descrição da tabela", () => {
+    const r = lerCotacao(
+      MD.replace("1082|25238|10.250.0295|5|UN|7.4|0|12|0|2026-12-13|1082|1|0", "1082|NOVA|10.250.0295|5|UN|7.4|0|12|0|2026-12-13|2126.250||").replace(
+        "\n\n## Pedidos para",
+        "\n| NOVA | 10.250.0295 | COLA | 5 |\n\n## Pedidos para",
+      ),
+    );
+    expect(r.problemas).toEqual([]);
+    expect(r.itens[0].familia).toBeNull();
+    expect(r.itens[1]).toMatchObject({ sc: 0, familia: "2126.250", descricao: "COLA", total: 37 });
+  });
+
   it("arredonda base e IPI separadamente como o ERP", () => {
     expect(valorItem(1, 33.0, 3.25)).toBe(34.07); // 33,00 + 1,0725 -> 1,07
     expect(valorItem(3, 0.335, 0)).toBe(1.01);
