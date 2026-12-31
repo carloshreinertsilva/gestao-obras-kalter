@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:estoque-html": "vite build --config vite.estoque.config.ts",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run"
