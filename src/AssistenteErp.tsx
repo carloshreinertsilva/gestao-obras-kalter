@@ -4,8 +4,9 @@
 // Só aparece para quem está em assistente_usuarios (rpc assistente_liberado).
 // Solicitações (p52, 22/12/2026): o agente só propõe (assistente_acoes); o cartão mostra o que será gravado e a
 // gravação acontece no clique em Confirmar, com o login do usuário (rpc assistente_confirmar_acao).
-import { Check, FileText, Loader2, MessageSquarePlus, Mic, Paperclip, Send, Square, X, History, AlertTriangle } from "lucide-react";
+import { Check, Download, FileText, Loader2, LogOut, MessageSquarePlus, Mic, Paperclip, Send, Square, X, History, AlertTriangle } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { baixarArquivoKaltinho } from "./arquivoKaltinho";
 import { useDitado } from "./ditado";
 import { mensagemErro } from "./erros";
 import Kaltinho from "./Kaltinho";
@@ -20,7 +21,8 @@ type Mensagem = {
   status: string;
   etapa: string | null;
   criada_em: string;
-  anexos?: { nome: string }[] | null;
+  // pergunta: arquivos que o usuário mandou; resposta: planilhas geradas pelo Kaltinho (arquivo_id, p57)
+  anexos?: { nome: string; arquivo_id?: string }[] | null;
 };
 
 export type AcaoAssistente = {
@@ -35,6 +37,37 @@ export type AcaoAssistente = {
   registro_id: string | null;
   expira_em: string;
 };
+
+function BotaoArquivo({ nome, arquivoId }: { nome: string; arquivoId: string }) {
+  const [baixando, setBaixando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const baixar = async () => {
+    setBaixando(true);
+    setErro(null);
+    try {
+      await baixarArquivoKaltinho(arquivoId);
+    } catch (e) {
+      setErro(mensagemErro(e));
+    } finally {
+      setBaixando(false);
+    }
+  };
+  return (
+    <div className="mt-1.5 max-w-[92%]">
+      <button
+        type="button"
+        onClick={baixar}
+        disabled={baixando}
+        className="flex max-w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+        title="Baixar a planilha"
+      >
+        {baixando ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Download className="h-4 w-4 shrink-0" style={{ color: "#2A6377" }} />}
+        <span className="truncate">{nome}</span>
+      </button>
+      {erro && <p className="mt-1 text-xs text-red-600">{erro}</p>}
+    </div>
+  );
+}
 
 type Conversa = { id: string; titulo: string | null; atualizada_em: string };
 
@@ -180,12 +213,17 @@ function CartaoAcao({ acao, agora, ocupado, onDecidir }: { acao: AcaoAssistente;
 export default function AssistenteErp({
   usuarioId,
   onConfirmada,
+  janela = false,
+  onSair,
 }: {
   usuarioId: string | undefined;
   onConfirmada?: (acao: AcaoAssistente) => void;
+  // Janela própria (/kaltinho, usada pelo Kaltinho do computador): o chat ocupa a tela toda e não fecha.
+  janela?: boolean;
+  onSair?: () => void;
 }) {
-  const [liberado, setLiberado] = useState(false);
-  const [aberto, setAberto] = useState(false);
+  const [liberado, setLiberado] = useState<boolean | null>(null); // null = ainda conferindo
+  const [aberto, setAberto] = useState(janela);
   const [verHistorico, setVerHistorico] = useState(false);
   const [conversas, setConversas] = useState<Conversa[]>([]);
   const [conversaId, setConversaId] = useState<string | null>(null);
@@ -460,7 +498,20 @@ export default function AssistenteErp({
     setErro("");
   };
 
-  if (!liberado) return null;
+  if (!liberado) {
+    if (!janela || liberado === null) return null;
+    return (
+      <div className="fixed inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center bg-white">
+        <Kaltinho largura={90} />
+        <p className="text-sm text-slate-600">O Kaltinho ainda não foi liberado para o seu usuário. Fale com o administrador.</p>
+        {onSair && (
+          <button onClick={onSair} className="text-sm underline text-slate-500 hover:text-slate-700">
+            Sair
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <>
@@ -477,7 +528,7 @@ export default function AssistenteErp({
       )}
 
       {aberto && (
-        <div className="fixed z-50 inset-0 md:inset-auto md:bottom-5 md:right-5 md:w-[420px] md:h-[640px] md:max-h-[calc(100vh-2.5rem)] bg-white md:rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-slate-200">
+        <div className={`fixed z-50 inset-0 bg-white flex flex-col overflow-hidden ${janela ? "" : "md:inset-auto md:bottom-5 md:right-5 md:w-[420px] md:h-[640px] md:max-h-[calc(100vh-2.5rem)] md:rounded-2xl shadow-2xl border border-slate-200"}`}>
           <div className="flex items-center gap-2 px-4 py-3 text-white" style={{ background: COR }}>
             <Kaltinho largura={34} />
             <div className="flex-1 min-w-0">
@@ -490,9 +541,16 @@ export default function AssistenteErp({
             <button onClick={novaConversa} className="p-1.5 rounded hover:bg-white/15" title="Nova conversa">
               <MessageSquarePlus className="h-4 w-4" />
             </button>
-            <button onClick={() => setAberto(false)} className="p-1.5 rounded hover:bg-white/15" title="Fechar">
-              <X className="h-4 w-4" />
-            </button>
+            {!janela && (
+              <button onClick={() => setAberto(false)} className="p-1.5 rounded hover:bg-white/15" title="Fechar">
+                <X className="h-4 w-4" />
+              </button>
+            )}
+            {janela && onSair && (
+              <button onClick={onSair} className="p-1.5 rounded hover:bg-white/15" title="Sair da conta">
+                <LogOut className="h-4 w-4" />
+              </button>
+            )}
           </div>
 
           {arrastando && (
@@ -552,6 +610,9 @@ export default function AssistenteErp({
                         {m.conteudo ? <Markdown texto={m.conteudo} /> : <p className="text-sm text-red-600">Não consegui responder. Tente de novo.</p>}
                       </div>
                     )}
+                    {m.status === "concluida" && m.anexos?.filter((a) => a.arquivo_id).map((a) => (
+                      <BotaoArquivo key={a.arquivo_id} nome={a.nome} arquivoId={a.arquivo_id!} />
+                    ))}
                     {acoes.filter((a) => a.mensagem_id === m.id).map((a) => (
                       <CartaoAcao key={a.id} acao={a} agora={agora} ocupado={decidindo === a.id} onDecidir={decidir} />
                     ))}

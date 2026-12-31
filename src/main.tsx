@@ -1,14 +1,18 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.tsx'
+import Raiz from './Raiz.tsx'
+import { JANELA_KALTINHO } from './rotaKaltinho.ts'
 import { registrarServiceWorker } from './push'
 import { instalarAtalhosGlobais } from './teclado'
 import { AvisoProvider } from './aviso'
 import { DialogosProvider } from './Dialogos'
 
-registrarServiceWorker()
-instalarAtalhosGlobais()
+// /kaltinho (so o chat, em janela propria): nada do app e registrado
+if (!JANELA_KALTINHO) {
+  registrarServiceWorker()
+  instalarAtalhosGlobais()
+}
 
 // As telas sao baixadas so quando abertas. Se sair versao nova com o app aberto, os arquivos
 // da versao antiga deixam de existir: recarrega a pagina uma vez para pegar a versao nova
@@ -29,7 +33,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AvisoProvider>
       <DialogosProvider>
-        <App />
+        <Raiz />
       </DialogosProvider>
     </AvisoProvider>
   </StrictMode>,
