@@ -107,3 +107,8 @@ Aplicar um por vez, com ensaio em transacao desfeita antes, e regenerar `supabas
   orcamento da p50) e o EXECUTE de duas funcoes de gatilho (p22 e p30); sequencia nova passa a nascer sem UPDATE. Nao muda
   dados nem telas; app e robo nao mudam. Ensaiada em transacao desfeita em 22/12/2026 (97 testes de banco com ela aplicada).
   **Aplicada em 22/12/2026** (migracao `p54_permissoes_sequencias_gatilhos`). Testes: `test_seguranca_pacote1_banco.py` e `test_seguranca_pacote4_banco.py`.
+- `p55_rls_leitura_rapida.sql` - regras de leitura (RLS) mais rapidas em 62 tabelas: a permissao passa a ser calculada uma
+  vez por consulta, e nao por linha (mesma correcao da p28). Quem ve o que nao muda: ensaiado em transacao desfeita em
+  31/12/2026 com os 18 usuarios, um login desconhecido e o anonimo. Independe do app e do robo; nao muda nenhum
+  dos dois. **Aplicada em 31/12/2026** (migracao `p55_rls_leitura_rapida`); `supabase/schema` ainda NAO regenerado.
+  Desfazer: `p55_rls_leitura_rapida_desfazer.sql`.
