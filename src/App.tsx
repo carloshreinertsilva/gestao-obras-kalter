@@ -123,6 +123,7 @@ const AbaFinanceiro = lazy(() => import("./telas/painel/AbaFinanceiro"));
 const AbaResumo = lazy(() => import("./telas/painel/AbaResumo"));
 const Exportacao = lazy(() => import("./Exportacao"));
 const ListaMateriaisSMA = lazy(() => import("./ListaMateriaisSMA"));
+const SmaPeloApp = lazy(() => import("./sma/SmaPeloApp"));
 const RentabilidadeProjeto = lazy(() => import("./RentabilidadeProjeto"));
 const TelaAuditoria = lazy(() => import("./telas/TelaAuditoria"));
 const TelaCadastroObras = lazy(() => import("./telas/TelaCadastroObras"));
@@ -4199,7 +4200,21 @@ export default function App() {
               <Exportacao key={obraEcoSelecionada.id} obra={obraEcoSelecionada} usuario={usuarioAtual} somenteLeitura={!podeVerExportacao || somenteConsulta} />
             )}
             {abaPainelObra === "lista_materiais" && (
-              <ListaMateriaisSMA materiais={materiaisSma} />
+              <>
+                {obraEcoSelecionada && (
+                  <SmaPeloApp
+                    key={obraEcoSelecionada.id}
+                    obra={obraEcoSelecionada}
+                    podeIncluir={
+                      !somenteConsulta &&
+                      obraEcoSelecionada.status === "em_andamento" &&
+                      (veTudo || (["engenheiro", "assistente"].includes(usuarioAtual?.perfil || "") && gerenciaObraSelecionada))
+                    }
+                    onSolicitarPrevisao={abaObraPermitida("previsoes") ? () => setAbaPainelObra("previsoes") : undefined}
+                  />
+                )}
+                <ListaMateriaisSMA materiais={materiaisSma} />
+              </>
             )}
             {abaPainelObra === "compras" && abaObraPermitida("compras") && obraEcoSelecionada && (
               <AbaComprasObra

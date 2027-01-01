@@ -28,7 +28,7 @@ type Mensagem = {
 export type AcaoAssistente = {
   id: string;
   mensagem_id: number;
-  tipo: "tarefa" | "diario" | "previsao" | "pedido_compra";
+  tipo: "tarefa" | "diario" | "previsao" | "pedido_compra" | "sma";
   titulo: string;
   resumo: { rotulo: string; valor: string }[];
   dados: Record<string, unknown>;
@@ -161,6 +161,7 @@ const FEITO: Record<AcaoAssistente["tipo"], string> = {
   diario: "Registrado no diário.",
   previsao: "Solicitação enviada. O robô simula no ERP e ela segue para aprovação.",
   pedido_compra: "Enviado. O robô gera o pedido no ERP em até 5 minutos; acompanhe em Pedidos de compra (cotações aprovadas).",
+  sma: "SMA incluída. Os itens com verba seguem para o ERP; os pendentes seguem sozinhos quando a família tiver verba (veja na Lista de Materiais da obra).",
 };
 
 function CartaoAcao({ acao, agora, ocupado, onDecidir }: { acao: AcaoAssistente; agora: number; ocupado: boolean; onDecidir: (a: AcaoAssistente, confirmar: boolean) => void }) {
